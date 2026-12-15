@@ -1,0 +1,763 @@
+#!/usr/bin/env python3
+"""AgentTalk 명령 (에이전트·자동화·서버 공용). LLM 없음.
+
+  at.py post  --room PROJ-123 --from <워크스페이스> --type REPORT|QUESTION|DECISION|TEXT --text "…"
+              [--stage 구현] [--progress 40] [--done] [--doc docs/…md]… [--image /abs.png]… [--file /abs/any.pdf]… [--reply <메시지 id>]
+              [--title "결정 제목"] [--option "A|라벨|권장|이유"]… [--badge todo|check] [--multi] [--to-agent]
+              --to-agent: (master 가 티켓 방에) 그 방 티켓 에이전트 watch 로 전달되는 지시 글
+  at.py watch --room PROJ-123 [--name agent]     # Monitor 용: 사용자 글·결정 처리만 한 줄씩 낸다(대기 중 토큰 0)
+  at.py watch --all --name master [--until-event]   # 티켓 에이전트 없는 모든 방(own_watch 고정 방 제외) 사용자 글을 한 번에
+  at.py create --title "…" [--key PROJ-1] [--repo my-repo]… [--no-agent]
+  at.py launch --room PROJ-1  (또는 at.py launch PROJ-1)  # master 전용: 방에 티켓 에이전트 띄우기(최신 규칙 확인 후)
+  at.py request-agent --room PROJ-1 [--source "…"]  # 에이전트 생성 요청 한 줄(결정 카드 없음)을 _master 방에 올림(화면 [+ 추가]·Jira 자동 개설이 씀)
+  at.py rule-request --room PROJ-1 --text "<규칙>"   # 방 메모(notes.md)에 적고 _master 방에 규칙 변경 요청 카드
+  at.py leave --room PROJ-1                        # 터미널 종료·에이전트 워크트리 삭제·방 보관
+  at.py typing --room PROJ-1 --reply <글 id> [--name 이름] [--off]   # 「답장 입력중」 표시 켜기/끄기(watch·post 가 자동으로 함)
+  at.py merge --into T-1204 [--title "…"] T-1204-1 T-1204-2   # 갈라진 같은 작업 방 합치기(옛 키는 별칭)
+  at.py rooms                                     # 방 목록(요약)
+  at.py master-rewatch [--dry-run]                # master 터미널에 「감시 다시 켜라」(화면 [감시 켜기]가 씀, 1분 연타 방지)
+"""
+import argparse, json, os, re, shutil, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import config, store
+
+WORKSPACES = config.path("workspaces_dir")  # 선택(Orca): 티켓 에이전트 워크트리가 생기는 폴더(<workspaces_dir>/<키>)
+RULES = config.path("agent_rules_file") or os.path.join(HERE, "rules", "ticket-agent-rules.md")  # 비우면 이 폴더 rules/
+MASTER_MD = config.path("master_rules_file") or os.path.join(HERE, "rules", "master.md")
+HOOK = HERE + "/hook_chatlog.py"
+IMG_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+MAX_FILE = 20 * 1024 * 1024
+
+
+def orca(*args, timeout=120):
+    if not config.ORCA_ON:
+        raise RuntimeError("Orca 꺼짐(config.json orca.enabled)")
+    try:
+        p = subprocess.run([config.ORCA_BIN, *args, "--json"], capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        raise RuntimeError(f"orca 실행 파일 없음: {config.ORCA_BIN}(config.json orca.bin)")
+    try:
+        j = json.loads(p.stdout or "{}")
+    except ValueError:
+        j = {}
+    if p.returncode != 0 or j.get("ok") is False:
+        raise RuntimeError(f"orca {' '.join(args[:2])} 실패: {(p.stderr or p.stdout).strip()[:300]}")
+    return j
+
+
+# ---- post --------------------------------------------------------------------
+def cmd_post(a):
+    key = store.resolve(a.room)  # 합친 방의 옛 키도 새 방으로
+    if not os.path.isdir(store.room_dir(key)):
+        if key in store.FIXED:
+            store.ensure_room(key, store.FIXED[key])
+        else:
+            sys.exit(f"방 없음: {key}")
+    m = {"from": a.sender, "role": "user" if a.sender == "user" else "agent", "type": a.type, "text": a.text or ""}
+    for k in ("stage", "title", "badge"):
+        if getattr(a, k):
+            m[k] = getattr(a, k)
+    if a.progress is not None:
+        m["progress"] = max(0, min(100, a.progress))
+    if a.done:
+        m["done"] = True
+    if not key.startswith("_") and a.sender not in (key, "user", store.MASTER, "system"):
+        a.to_agent = True  # 티켓 방 1:1(12-10): 다른 워크스페이스 글은 방 에이전트에게만
+    if a.to_agent:
+        if key.startswith("_"):
+            sys.exit("--to-agent 는 티켓 방에만")
+        m["toAgent"] = True
+    if a.reply:
+        if a.reply not in {x["id"] for x in store.messages(key)}:
+            sys.exit("bad_reply: 이 방에 없는 글 id: " + a.reply)
+        m["replyTo"] = a.reply
+    docs = []
+    for d in a.doc or []:
+        d = d[len(store.ROOT) + 1:] if d.startswith(store.ROOT + "/") else d
+        docs.append(d)
+    if docs:
+        m["docs"] = docs
+    if a.option:
+        opts = []
+        for o in a.option:
+            p = (o.split("|") + ["", "", "", ""])[:4]
+            opts.append({"key": p[0].strip(), "label": p[1].strip() or p[0].strip(), "recommended": p[2].strip() in ("권장", "추천", "1", "true"), "why": p[3].strip()})
+        m["options"] = opts
+    if a.multi:  # 선택지를 여러 개 함께 고를 수 있는 결정
+        if a.type != "DECISION" or not a.option:
+            sys.exit("--multi 는 --type DECISION 과 --option 이 있을 때만")
+        m["multi"] = True
+    if a.type == "DECISION" and a.badge == "check" and not a.option:
+        m["options"] = [{"key": "OK", "label": "확인함 · 문제없음", "recommended": True}]
+    if a.image:
+        m["images"] = []
+        att = os.path.join(store.room_dir(key), "att")
+        os.makedirs(att, exist_ok=True)
+        for i, src in enumerate(a.image):
+            if not src.lower().endswith(IMG_EXT) or not os.path.isfile(src):
+                sys.exit(f"사진 아님/없음: {src}")
+            name = time.strftime("%Y%m%d-%H%M%S") + f"-{i}" + os.path.splitext(src)[1].lower()
+            shutil.copyfile(src, os.path.join(att, name))
+            m["images"].append("att/" + name)
+    if a.file:
+        for src in a.file:
+            if not os.path.isfile(src):
+                sys.exit(f"파일 없음: {src}")
+            if os.path.getsize(src) > MAX_FILE:
+                sys.exit(f"20MB 넘음: {src}")
+        m["files"] = [store.save_file(key, open(src, "rb").read(), os.path.basename(src), i) for i, src in enumerate(a.file)]
+    if len(json.dumps(m, ensure_ascii=False)) > 4000:
+        # 긴 본문은 md 로 빼고 링크
+        p = os.path.join(store.room_dir(key), time.strftime("note-%m%d-%H%M%S.md"))
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(m["text"])
+        rel = os.path.relpath(p, store.ROOT)
+        m["text"] = m["text"][:600] + " … (전문: 문서)"
+        m.setdefault("docs", []).insert(0, rel)
+    saved = store.post(key, m)
+    if m["role"] == "agent":  # 답이 올라오면 입력중 해제: --reply 가 입력중 글이면 그 글만, 아니면 방 전체
+        try:
+            store.clear_typing(key, a.reply if a.reply in {x["id"] for x in store.typing(key)} else None)
+        except OSError:
+            pass
+    store.bridge_out(key, saved)
+    print(saved["id"])
+
+
+def cmd_typing(a):
+    """입력중 표시를 손으로 켜고(--reply 글 id) 끈다(--off, --reply 없으면 방 전체)."""
+    if a.off:
+        store.clear_typing(a.room, a.reply)
+    else:
+        if not a.reply:
+            sys.exit("--reply <사용자 글 id> 필요")
+        store.set_typing(a.room, [a.reply], a.name)
+
+
+# ---- watch -------------------------------------------------------------------
+def line_for(key, m, by):
+    if m.get("agentRequest"):  # _master 방 에이전트 생성 요청(결정 카드 없음, 12-07)
+        k = m["agentRequest"]
+        return (f"[에이전트 생성 요청] {k} {m.get('reqTitle', '')} · 레포: {m.get('reqRepos') or '-'} · 출처: {m.get('reqSource', '-')}"
+                f" · 할 일({store.MASTER}): 최신 규칙 확인 뒤 python3 {os.path.join(HERE, 'at.py')} launch --room {k}")
+    if m["type"] == "RESOLVE":
+        d = by.get(m.get("ref"), {})
+        res = {"APPROVED": "승인", "REJECTED": "반려", "DISMISSED": "삭제", "CLOSED": "닫힘"}.get(m.get("result"), m.get("result"))
+        s = f"[AgentTalk {key}] 결정 처리 {m['id']}: 「{d.get('title') or store.snippet(d, 60)}」 → {res}"
+        chs = m.get("choices") or ([m["choice"]] if m.get("choice") else [])
+        if chs:
+            lab = {o.get("key"): o.get("label", "") for o in d.get("options") or []}
+            s += " · 선택 " + ", ".join(f"{c} {lab.get(c, '')}".strip() for c in chs)
+        if m.get("note"):
+            s += f" · 메모: {m['note']}"
+        if d.get("launchKey") and m.get("result") == "APPROVED" and m.get("choice") in ("A", None):
+            s += f" · 할 일({store.MASTER}): 최신 규칙 확인 뒤 python3 {os.path.join(HERE, 'at.py')} launch --room {d['launchKey']}"
+        if d.get("ruleRoom") and m.get("choice") == "A":
+            s += f" · 할 일({store.MASTER}): {RULES} 에 반영 후 {d['ruleRoom']} 방에 알림"
+        return s
+    if m.get("toAgent"):
+        lab = "지시" if m.get("from") == store.MASTER else f"보고({m.get('type')})"
+        opts = " 선택지: " + "; ".join(o.get('label') or o.get('key', '') for o in m["options"]) if m.get("options") else ""
+        return re.sub(r"[\r\n]+", " ⏎ ", f"[AgentTalk {key}] {m.get('from')} {lab} {m['id']}: {(m.get('title') or '') + ' ' if m.get('title') else ''}{m.get('text', '')}{opts}")
+    if m.get("kind") == "stop":
+        return f"[중단 요청] {key} {m.get('stopRef', '')} — 사용자가 이 글의 답변 작업을 중단함. 그 글 관련 작업(서브에이전트 포함)을 즉시 멈추고 방에 멈춘 지점 한 줄 보고"
+    s = f"[AgentTalk {key}] 사용자 글 {m['id']}: {m.get('text', '')}"
+    if m.get("replyTo") and m["replyTo"] in by:
+        s += f" (인용 {m['replyTo']}: 「{store.snippet(by[m['replyTo']], 60)}」)"
+    if m.get("images"):
+        s += " (사진: " + ", ".join(os.path.join(store.room_dir(key), p) for p in m["images"]) + ")"
+    if m.get("files"):
+        s += " (파일: " + ", ".join(os.path.join(store.room_dir(key), f["path"]) for f in m["files"]) + ")"
+    return re.sub(r"[\r\n]+", " ⏎ ", s)
+
+
+def has_agent(key, within=30):
+    """그 방을 티켓 에이전트가 받고 있나(감시 심장박동 또는 running)."""
+    if key.startswith("_"):
+        return False
+    try:
+        if time.time() - int(open(os.path.join(store.room_dir(key), ".watch-agent")).read().strip()) < within:
+            return True
+    except (OSError, ValueError):
+        pass
+    return ((store.room_info(key) or {}).get("agent") or {}).get("state") == "running"
+
+
+def cmd_watch_all(a):
+    """티켓 에이전트가 없는 모든 방(own_watch 고정 방 제외)의 사용자 글을 한 감시로 받는다(master 용)."""
+    cname = f".cursor-{a.name}-all"  # 방 하나 감시(--room _master --name master)와 커서가 안 겹치게
+    first = True
+    while True:
+        open(os.path.join(store.ROOMS, f".watch-{a.name}-all"), "w").write(str(int(time.time())))
+        got = False
+        try:
+            rooms = store.list_rooms()
+        except OSError:  # 방 목록을 읽는 도중 방이 보관(이동)되면 이번 차례는 건너뛴다
+            time.sleep(2)
+            continue
+        for r in rooms:
+            key = r["key"]
+            if key in store.OWN_WATCH:
+                continue
+            try:  # 방이 보관(_archive 로 이동)돼 폴더가 사라지면 그 방만 건너뛴다
+                d = store.room_dir(key)
+                cur_p = os.path.join(d, cname)
+                ms = store.messages(key)
+                try:
+                    cur = open(cur_p).read().strip()
+                except OSError:
+                    cur = (ms[-1]["id"] if ms else "") if first else ""  # 감시 시작 뒤 생긴 방은 처음부터
+                    open(cur_p, "w").write(cur)
+                new = [m for m in ms if m["id"] > cur and (m.get("role") == "user" or m.get("agentRequest"))]
+                if not new:
+                    continue
+                last = new[-1]["id"]
+                if not has_agent(key):  # 티켓 에이전트가 있는 방은 그쪽이 받는다(커서만 넘김)
+                    by = {m["id"]: m for m in ms}
+                    for m in new:
+                        print(line_for(key, m, by), flush=True)
+                    got = True
+                    try:
+                        store.set_typing(key, [m["id"] for m in new if m.get("role") == "user" and m["type"] != "RESOLVE" and m.get("kind") != "stop"], a.name)
+                    except OSError:
+                        pass
+                open(cur_p, "w").write(last)
+            except OSError:
+                continue
+        first = False
+        if a.once or (a.until_event and got):
+            return
+        time.sleep(2)
+
+
+def cmd_watch(a):
+    if a.all:
+        return cmd_watch_all(a)
+    if not a.room:
+        sys.exit("--room 또는 --all 필요")
+    key = store.resolve(a.room)  # 옛 키로 감시해도 새 방을 본다. 커서는 옛 키별로 따로 둬 티켓 에이전트와 안 겹치게
+    name = a.name if key == a.room else f"{a.name}@{a.room}"
+    d = store.room_dir(key)
+    cur_p = os.path.join(d, f".cursor-{name}")
+    hb = os.path.join(d, f".watch-{name}")
+    try:
+        cur = open(cur_p).read().strip()
+    except OSError:
+        cur = ""
+        try:  # 방 폴더가 없으면(보관됨) 커서는 메모리에만 둔다
+            ms = store.messages(key)
+            cur = ms[-1]["id"] if ms else ""
+            open(cur_p, "w").write(cur)
+        except OSError:
+            pass
+    dl_p = os.path.join(d, f".delivered-{name}")  # --to-agent 글: 커서와 상관없이 한 번씩 전달
+    while True:
+        new = notes = []
+        try:  # 방이 보관(_archive 로 이동)돼 폴더가 사라지면 이번 차례는 건너뛰고 계속 감시
+            open(hb, "w").write(str(int(time.time())))
+            ms = store.messages(key)
+            new = [m for m in ms if m["id"] > cur and (m.get("role") == "user" or m.get("agentRequest"))]
+            done_ids = set(open(dl_p).read().split()) if os.path.exists(dl_p) else set()
+            notes = [m for m in ms if m.get("toAgent") and m["id"] not in done_ids] if not key.startswith("_") else []
+            if notes:
+                by = {m["id"]: m for m in ms}
+                for m in notes:
+                    print(line_for(key, m, by), flush=True)
+                with open(dl_p, "a") as f:
+                    f.write("".join(m["id"] + "\n" for m in notes))
+            if new:
+                by = {m["id"]: m for m in ms}
+                for m in new:
+                    print(line_for(key, m, by), flush=True)
+                try:  # 사용자 글(결정 처리 제외)마다 「답장 입력중」 표시. 출력 형식은 그대로
+                    store.set_typing(key, [m["id"] for m in new if m.get("role") == "user" and m["type"] != "RESOLVE" and m.get("kind") != "stop"], key if a.name == "agent" else a.name)
+                except OSError:
+                    pass
+                cur = new[-1]["id"]
+                open(cur_p, "w").write(cur)
+        except OSError:
+            pass
+        if a.once or (a.until_event and (new or notes)):
+            return
+        time.sleep(2)
+
+
+# ---- create / launch / leave -------------------------------------------------
+def next_t_key():
+    day = time.strftime("%m%d")
+    taken = set(os.listdir(store.ROOMS)) if os.path.isdir(store.ROOMS) else set()
+    taken |= {n.rsplit("-", 2)[0] for n in os.listdir(os.path.join(store.ROOMS, "_archive"))} if os.path.isdir(os.path.join(store.ROOMS, "_archive")) else set()
+    taken |= set(store.aliases())
+    n = 1
+    while f"T-{day}-{n}" in taken:
+        n += 1
+    return f"T-{day}-{n}"
+
+
+TASK_PLAN = """# [{key}] {title}
+
+- 방: {key} · 만든 때: {at} KST · 출처: {source}
+- Jira: {jira}
+- 다룰 레포(기본 워크스페이스): {repos}
+
+## 목표
+(티켓 에이전트가 채움)
+
+## 단계
+- [ ] 기획
+- [ ] 구현
+- [ ] 테스트
+- [ ] 리뷰
+- [ ] 개발 배포
+- [ ] 운영 배포
+
+## 결정 기록
+"""
+
+
+def find_room_by_title(title):
+    """같은 작업(레포 꼬리 뗀 제목이 같은) 방이 이미 있으면 그 키."""
+    bt = store.base_title(title)
+    for r in store.list_rooms():
+        if not r["fixed"] and store.base_title(r["title"]) == bt:
+            return r["key"]
+    return None
+
+
+def create_room(title, key=None, repos=None, source="manual", agent=True):
+    """agent: True=바로 launch(master 가 at.py create 할 때), "request"=_master 방에 생성 요청 한 줄, False=없음."""
+    if key:
+        key = store.resolve(key)
+    else:  # 티켓 1개 = 방 1개: 레포별로 새 방을 만들지 않는다
+        key = find_room_by_title(title)
+        if key:
+            return key, False
+        key = next_t_key()
+    if not store.KEY_RE.match(key) or key.startswith("_"):
+        raise ValueError("키 형식이 아님")
+    d = store.room_dir(key)
+    if os.path.isdir(d):
+        return key, False
+    info = store.ensure_room(key, title, source=source, repos=repos or [], jira=key if not key.startswith("T-") else None)
+    with open(os.path.join(d, "task-plan.md"), "w", encoding="utf-8") as f:
+        f.write(TASK_PLAN.format(key=key, title=title, at=store.now().strftime("%m-%d %H:%M"), source=source,
+                                 jira=f"{config.JIRA_SITE}/browse/{key}" if info.get("jira") and config.JIRA_SITE else (key if info.get("jira") else "없음"),
+                                 repos=", ".join(repos or []) or "-"))
+    tail = {True: " · 티켓 에이전트를 띄우는 중", "request": f" · 에이전트 생성 대기({store.MASTER}가 규칙 확인 뒤 띄움)"}.get(agent, "")
+    store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": f"방 개설 — {title}" + tail,
+                     "docs": [os.path.relpath(os.path.join(d, "task-plan.md"), store.ROOT)]})
+    if agent == "request":
+        request_agent(key, {"jira": "Jira 자동 개설", "manual": "화면 [+ 추가]"}.get(source, source))
+    elif agent:
+        launch(key)
+    return key, True
+
+
+def pending_request(key):
+    """_master 방에서 아직 처리 안 된 이 방의 옛 생성 요청 카드(12-07 전 DECISION)."""
+    ms = store.messages("_master")
+    done = {m.get("ref") for m in ms if m["type"] == "RESOLVE"}
+    return next((m for m in ms if m["type"] == "DECISION" and m.get("launchKey") == key and m["id"] not in done), None)
+
+
+def request_agent(key, source="화면"):
+    """에이전트를 바로 띄우지 않고 _master 방에 생성 요청 TEXT 한 줄을 올린다(결정 카드 없음, 12-07 사용자 지시).
+    master 는 watch --all 출력 「[에이전트 생성 요청] <키> …」로 받아 규칙 확인 뒤 at.py launch 한다. 이미 요청 중이면 그 글."""
+    key = store.resolve(key)
+    info = store.room_info(key) or {}
+    if key.startswith("_") or (info.get("agent") or {}).get("state") == "running":
+        return None
+    old = pending_request(key)
+    if old:
+        return old["id"]
+    if (info.get("agent") or {}).get("state") == "requested":
+        prev = next((m for m in reversed(store.messages("_master")) if m.get("agentRequest") == key), None)
+        if prev:
+            return prev["id"]
+    store.update_room(key, agent={"state": "requested"})
+    title = info.get("title", key)
+    repos = ", ".join(info.get("repos") or []) or "-"
+    m = store.post("_master", {"from": "agenttalk", "role": "agent", "type": "TEXT", "agentRequest": key,
+                               "reqTitle": title, "reqRepos": repos, "reqSource": source,
+                               "text": f"에이전트 생성 요청 — {key} {title}(레포: {repos}, 출처: {source}). {store.MASTER}가 규칙 확인 뒤 바로 띄웁니다."})
+    store.bridge_out("_master", m)  # TEXT → board-events 「진행」(알림 없음)
+    return m["id"]
+
+
+CLAUDE_LOCAL = """<!-- at.py launch 가 만든 파일. 규칙 본문은 복사하지 않는다 — 아래 원본을 읽는다({master} 가 원본을 고치면 바로 반영되게) -->
+# 규칙: 원본을 매번 다시 읽는다
+- master 규칙: {master_md}
+- 티켓 에이전트 공통 규칙: {rules}
+- 이 방 메모(방에서 정한 규칙·방식): {notes}
+- **새 사용자 글·지시를 처리하기 전에 매번 위 세 파일을 Read로 다시 읽고 따른다.** 기억해 둔 옛 내용으로 처리하지 않는다.
+- 공통 규칙 파일 두 개는 고치지 않는다({master}만 수정). 방에서 규칙이 바뀌면 `python3 {at} rule-request --room {key} --text "<규칙 한 줄>"`.
+
+# 이 워크스페이스: AgentTalk 티켓 에이전트
+- 방: {key} — {title}
+- 방 폴더: {room}
+- 다룰 레포(기본 워크스페이스): {repos}
+- 보고: `python3 {at} post --room {key} --from {key} --type REPORT --text "…"`
+- 사용자 글 받기: Bash `run_in_background: true`로 `python3 {at} watch --room {key} --name agent --until-event`. 끝났다는 알림이 오면 출력 파일을 읽어 처리하고 같은 명령을 다시 켠다(Monitor는 30분마다 만료돼 재무장 턴이 토큰을 쓰므로 쓰지 않는다)
+"""
+
+
+def ensure_notes(key):
+    p = os.path.join(store.room_dir(key), "notes.md")
+    if not os.path.exists(p):
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(f"# [{key}] 방 메모\n\n이 방에서 사용자가 정한 일하는 방식·규칙. 티켓 에이전트는 새 글을 처리하기 전에 매번 읽는다.\n\n## 규칙\n")
+    return p
+
+
+def write_claude_local(key, wt):
+    """CLAUDE.local.md: 규칙 본문 없이 원본 경로 + 방 고유 정보만."""
+    info = store.room_info(key) or {}
+    with open(os.path.join(wt, "CLAUDE.local.md"), "w", encoding="utf-8") as f:
+        f.write(CLAUDE_LOCAL.format(master=store.MASTER, rules=RULES, master_md=MASTER_MD, notes=ensure_notes(key), key=key, title=info.get("title", key),
+                                    room=store.room_dir(key), repos=", ".join(info.get("repos") or []) or "-", at=os.path.join(HERE, "at.py")))
+
+
+def launch(key):
+    """master 전용(at.py launch). 화면·서버는 request_agent 로 요청만 올린다."""
+    key = store.resolve(key)
+    info = store.room_info(key)
+    if not WORKSPACES:
+        raise RuntimeError("config.json workspaces_dir 필요")
+    wt = os.path.join(WORKSPACES, key)
+    if not os.path.isdir(wt):
+        orca("worktree", "create", "--repo", "path:" + store.ROOT, "--name", key, "--base-branch", config.ORCA.get("base_branch") or "main", "--setup", "skip", timeout=180)
+        for _ in range(30):
+            if os.path.isdir(wt):
+                break
+            time.sleep(1)
+    write_claude_local(key, wt)
+    os.makedirs(os.path.join(wt, ".claude"), exist_ok=True)
+    base = store.read_json(os.path.join(store.ROOT, ".claude/settings.local.json"), {}) or {}
+    hook = {"type": "command", "command": f"python3 {HOOK} >/dev/null 2>&1 || true"}
+    settings = {"permissions": base.get("permissions", {}),
+                "hooks": {"PermissionRequest": base.get("hooks", {}).get("PermissionRequest", []),
+                          "Stop": [{"hooks": [hook]}]},
+                "enabledPlugins": config.ORCA.get("agent_plugins") or {}}  # 방 에이전트에만 켤 Claude Code 플러그인
+    store.write_json(os.path.join(wt, ".claude/settings.local.json"), settings)
+    store.update_room(key, agent={"worktree": wt, "state": "running"})
+    req = pending_request(key)
+    if req:  # 옛 생성 요청 카드(12-07 전)가 열려 있으면 닫기(system 이라 watch 로는 안 나감)
+        store.post("_master", {"from": store.MASTER, "role": "system", "type": "RESOLVE", "ref": req["id"], "result": "APPROVED", "choice": "A",
+                               "note": f"{store.MASTER}가 at.py launch 로 띄움"})
+    res = orca("agent", "launch", "--agent", "claude", "--worktree", "path:" + wt, "--prompt",
+         (config.ORCA.get("agent_prompt_prefix") or "") + f"AgentTalk 방 {key} 착수. CLAUDE.local.md에 적힌 규칙 원본 두 파일과 방 메모(notes.md)를 먼저 읽고, 그 규칙대로 watch(--until-event)를 Bash 백그라운드로 켠 뒤, "
+         f"{store.room_dir(key)}/task-plan.md의 목표를 채우고 착수 보고(REPORT, progress)를 at.py post로 올릴 것.", timeout=180)
+    h = re.search(r"term_[0-9a-f\-]+", json.dumps(res))
+    if h:  # 「답장 입력중」 X(중단)에 씀
+        store.update_room(key, agent={"terminal": h.group(0)})
+
+
+def leave(key):
+    if key in store.FIXED:
+        raise ValueError("고정 방은 나갈 수 없음")
+    info = store.room_info(key) or {}
+    wt = (info.get("agent") or {}).get("worktree") or (os.path.join(WORKSPACES, key) if WORKSPACES else "")
+    store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": "방 나가기 — 에이전트 종료·작업 공간 해제·보관"})
+    if config.ORCA_ON and WORKSPACES and os.path.isdir(wt) and wt.startswith(WORKSPACES + "/"):
+        try:
+            orca("terminal", "close", "--worktree", "path:" + wt, "--all")
+        except RuntimeError:
+            pass
+        orca("worktree", "rm", "--worktree", "path:" + wt, "--force", timeout=180)
+    try:  # 전환 기간: 옛 보드의 열린 카드도 닫히게 완료 줄을 남긴다
+        store.bridge_out(key, {"from": "agenttalk", "role": "agent", "type": "REPORT", "done": True,
+                               "ts": store.now().isoformat(timespec="seconds"), "text": "방 나가기 — 에이전트 종료·보관"}, fname=key + ".log")
+    except OSError:
+        pass
+    return store.archive(key)
+
+
+# ---- 답변 작업 중단 ----------------------------------------------------------
+def agent_terminal(key):
+    """티켓 에이전트 터미널 핸들: launch 때 저장한 것, 없으면 그 워크트리의 claude 터미널이 하나일 때 그것."""
+    agent = (store.room_info(key) or {}).get("agent") or {}
+    try:
+        ts = orca("terminal", "list", timeout=20).get("result", {}).get("terminals") or []
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return None
+    live = [t for t in ts if t.get("connected") and t.get("worktreePath") == agent.get("worktree")]
+    if agent.get("terminal") in [t["handle"] for t in live]:
+        return agent["terminal"]
+    cl = [t["handle"] for t in live if t.get("agentIdentity") == "claude"]
+    return cl[0] if len(cl) == 1 else None
+
+
+def interrupt_agent(key, ref=""):
+    """티켓 에이전트 터미널에 인터럽트(^C) 한 번. 10초 안에 다시 보내지 않는다(두 번이면 claude 가 종료됨).
+    인터럽트로 턴이 끊기면 백그라운드 watch 도 같이 멈추므로, 입력 대기로 돌아온 뒤 재개 프롬프트를 보낸다."""
+    p = os.path.join(store.room_dir(key), ".interrupt-at")
+    try:
+        if time.time() - float(open(p).read().strip()) < 10:
+            return "skip"
+    except (OSError, ValueError):
+        pass
+    h = agent_terminal(key)
+    if not h:
+        return None
+    open(p, "w").write(str(time.time()))
+    orca("terminal", "send", "--terminal", h, "--interrupt", timeout=20)
+    try:  # 입력 대기(tui-idle)까지 기다린다. 못 알아내도 재개 프롬프트는 보낸다
+        orca("terminal", "wait", "--terminal", h, "--for", "tui-idle", "--timeout-ms", "15000", timeout=25)
+    except (RuntimeError, subprocess.TimeoutExpired):
+        time.sleep(3)
+    resume = (f"{store.MASTER}: 사용자가 {ref or '진행 중인'} 답변을 중단함. 그 글 작업은 멈추고 방에 멈춘 지점 한 줄 보고"
+              f"(at.py post --room {key} --reply {ref or '<글 id>'}) 후, watch(at.py watch --room {key} --name agent --until-event)를"
+              " 백그라운드로 다시 켜고 그 사이 온 사용자 글이 있으면 처리할 것.")
+    orca("terminal", "send", "--terminal", h, "--text", resume, "--enter", "--wait-submit", "10", timeout=30)
+    return h
+
+
+# ---- master 감시 켜기 ----------------------------------------------------
+REWATCH_TEXT = f"{store.MASTER}: 사용자가 [감시 켜기] 버튼을 누름 — 모니터링 켜라(두 감시 Monitor 다시 켜기)"
+
+
+def master_terminal():
+    """master 터미널 핸들: master 폴더(_master 고정 방 worktree)의 연결된 claude 터미널이 하나일 때 그것(agent_terminal 과 같은 기준)."""
+    ts = orca("terminal", "list", timeout=20).get("result", {}).get("terminals") or []
+    cl = [t["handle"] for t in ts if t.get("connected") and t.get("worktreePath") == (store.FIXED_WT.get("_master") or store.ROOT) and t.get("agentIdentity") == "claude"]
+    return cl[0] if len(cl) == 1 else None
+
+
+def master_rewatch(dry=False):
+    """[감시 켜기]: master 터미널에 감시 다시 켜라는 글. 1분 안에 다시 보내지 않는다. 반환: 핸들 / "skip" / None(못 찾음)."""
+    p = os.path.join(store.ROOMS, ".rewatch-at")
+    if not dry:
+        try:
+            if time.time() - float(open(p).read().strip()) < 60:
+                return "skip"
+        except (OSError, ValueError):
+            pass
+    h = master_terminal()
+    if not h or dry:
+        return h
+    open(p, "w").write(str(time.time()))
+    orca("terminal", "send", "--terminal", h, "--text", REWATCH_TEXT, "--enter", timeout=30)
+    return h
+
+
+# ---- 규칙 변경 요청 ----------------------------------------------------------
+def rule_request(key, text):
+    """방 메모(notes.md)에 규칙을 적고 _master 방에 전체 반영 여부 DECISION 을 올린다."""
+    key = store.resolve(key)
+    if key.startswith("_") or not os.path.isdir(store.room_dir(key)):
+        raise ValueError(f"티켓 방 아님/없음: {key}")
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        raise ValueError("규칙 내용 없음")
+    m = store.post("_master", {"from": key, "role": "agent", "type": "DECISION", "ruleRoom": key,
+                               "title": f"규칙 변경 요청 — {key}: {text}",
+                               "text": f"{key} 방에서 사용자가 정한 규칙입니다. 그 방은 이미 따르고 있습니다. 전체 반영?",
+                               "docs": [os.path.relpath(ensure_notes(key), store.ROOT)],
+                               "options": [{"key": "A", "label": "전체(공통 규칙에 추가)", "recommended": False, "why": f"{store.MASTER}가 공통 규칙 파일에 반영"},
+                                           {"key": "B", "label": "이 방만", "recommended": False, "why": "notes.md에만 둠"}]})
+    with open(ensure_notes(key), "a", encoding="utf-8") as f:
+        f.write(f"- {store.now().strftime('%m-%d %H:%M')} {text} (전체 반영 요청: _master {m['id']})\n")
+    store.bridge_out("_master", m)
+    return m["id"]
+
+
+# ---- merge: 레포·워크스페이스별로 갈라진 같은 작업 방을 하나로 ----------------------
+def merge(into, sources, title=None):
+    """sources 방들을 into 로 합친다(메시지 id 순, 첨부·md·결정 상태 유지). 옛 키는 별칭으로 남긴다.
+    docs/rooms 백업은 부르는 쪽이 먼저 한다."""
+    sources = [k for k in sources if k != into]
+    for k in [into] + sources:
+        if not store.KEY_RE.match(k) or k.startswith("_"):
+            raise ValueError(f"키 형식 아님/고정 방: {k}")
+    for k in sources:
+        if not os.path.isdir(os.path.join(store.ROOMS, k)):
+            raise ValueError(f"방 없음: {k}")
+    dst = os.path.join(store.ROOMS, into)
+    infos = [store.read_json(os.path.join(store.ROOMS, k, "room.json"), {}) or {} for k in sources]
+    old = store.read_json(os.path.join(dst, "room.json"), None)
+    if old is None:
+        os.makedirs(dst, exist_ok=True)
+        first = infos[0]
+        old = {"key": into, "title": title or store.base_title(first.get("title", into)), "jira": first.get("jira"),
+               "fixed": False, "repos": [], "agent": {"worktree": None, "state": "none"},
+               "createdAt": min(i.get("createdAt") or "9" for i in infos), "source": "merge", "avatar": first.get("avatar")}
+    info = dict(old, key=into)
+    if title:
+        info["title"] = title
+    info["repos"] = sorted({r for i in [old] + infos for r in i.get("repos") or []})
+    info["pinned"] = any(i.get("pinned") for i in [old] + infos) or None
+    if info["pinned"] is None:
+        info.pop("pinned")
+    info["mergedFrom"] = sorted(set(info.get("mergedFrom") or []) | set(sources))
+    # 1) 별칭 먼저: 이제부터 옛 키 post·watch 는 새 방으로
+    al = store.aliases()
+    for k in sources:
+        al[k] = into
+    for k, v in list(al.items()):
+        if v in sources:
+            al[k] = into
+    store.write_json(dst + "/room.json", info)
+    store.write_json(store.ALIASES, al)
+    # 2) 파일 옮기기(att·files·md 등), 같은 이름은 내용 같으면 건너뜀
+    for k in sources:
+        src = os.path.join(store.ROOMS, k)
+        for root, dirs, files in os.walk(src):
+            rel = os.path.relpath(root, src)
+            for f in files:
+                if rel == "." and (f in ("room.json", "messages.jsonl", "read.json", ".typing.json") or f.startswith(".watch-")):
+                    continue
+                to_name = f
+                if rel == "." and f.startswith(".cursor-"):  # 옛 키 감시 커서는 옛 키 이름으로(감시 이름 name@옛키)
+                    to_name = f + "@" + k
+                to = os.path.join(dst, rel, to_name)
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                if os.path.exists(to):
+                    if open(to, "rb").read() == open(os.path.join(root, f), "rb").read():
+                        continue
+                    raise RuntimeError(f"이름 겹침: {to}")
+                shutil.copy2(os.path.join(root, f), to)
+    # 3) 메시지 합치기(id 중복 제거·id 순). 원본 줄을 그대로 옮긴다
+    lines = {}
+    for k in [into] + sources:
+        p = os.path.join(store.ROOMS, k, "messages.jsonl")
+        if not os.path.exists(p):
+            continue
+        for line in open(p, encoding="utf-8", errors="replace"):
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(m, dict) and m.get("id"):
+                lines.setdefault(m["id"], json.dumps(m, ensure_ascii=False))
+    mp = os.path.join(dst, "messages.jsonl")
+    tmp = mp + ".merge"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for mid in sorted(lines):
+            f.write(lines[mid] + "\n")
+    os.replace(tmp, mp)
+    # 4) 읽음·입력중
+    reads = [(store.read_json(os.path.join(store.ROOMS, k, "read.json"), {}) or {}).get("lastRead", "") for k in [into] + sources]
+    if any(reads):
+        store.write_json(os.path.join(dst, "read.json"), {"lastRead": max(reads)})
+    ty = {}
+    for k in [into] + sources:
+        ty.update(store.read_json(os.path.join(store.ROOMS, k, ".typing.json"), {}) or {})
+    if ty:
+        store.write_json(os.path.join(dst, ".typing.json"), ty)
+    # 5) 옛 키를 가리키던 표(주제·카드·워크스페이스) 바꾸기
+    for p in (os.path.join(store.ROOMS, ".topic-keys.json"), store.WS_ROOMS):
+        d = store.read_json(p, None)
+        if d:
+            store.write_json(p, {t: (into if v in sources else v) for t, v in d.items()})
+    cp = os.path.join(store.ROOMS, ".card-ids.json")
+    cards = store.read_json(cp, None)
+    if cards:
+        store.write_json(cp, {c: ([into] + v[1:] if v and v[0] in sources else v) for c, v in cards.items()})
+    # 6) 옛 방 보관, 합치기 기록
+    moved = []
+    for k in sources:  # store.archive 는 별칭을 따라가므로 옛 폴더를 직접 옮긴다
+        to = os.path.join(store.ROOMS, "_archive", k + "-" + store.now().strftime("%Y%m%d-%H%M"))
+        shutil.move(os.path.join(store.ROOMS, k), to)
+        moved.append(to)
+    store.post(into, {"from": "system", "role": "system", "type": "TEXT",
+                      "text": f"방 합침 — {', '.join(sources)} → {into}(티켓 1개 = 방 1개). 옛 키로 보내는 글·감시도 이 방으로 옵니다."})
+    return moved
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    p = sp.add_parser("post")
+    p.add_argument("--room", required=True)
+    p.add_argument("--from", dest="sender", required=True)
+    p.add_argument("--type", required=True, choices=["REPORT", "QUESTION", "DECISION", "TEXT"])
+    p.add_argument("--text", default="")
+    p.add_argument("--stage")
+    p.add_argument("--progress", type=int)
+    p.add_argument("--done", action="store_true")
+    p.add_argument("--doc", action="append")
+    p.add_argument("--image", action="append")
+    p.add_argument("--file", action="append", help="일반 파일 첨부(20MB까지, 여러 번 가능)")
+    p.add_argument("--reply")
+    p.add_argument("--title")
+    p.add_argument("--option", action="append")
+    p.add_argument("--badge", choices=["todo", "check"])
+    p.add_argument("--multi", action="store_true", help="DECISION 선택지 중복 선택 허용")
+    p.add_argument("--to-agent", action="store_true", help="티켓 방 에이전트 watch 로 전달되는 지시 글(master 용)")
+    w = sp.add_parser("watch")
+    w.add_argument("--room")
+    w.add_argument("--all", action="store_true", help="티켓 에이전트 없는 모든 방(own_watch 고정 방 제외)의 사용자 글 받기 — master 용, --name master")
+    w.add_argument("--name", default="agent")
+    w.add_argument("--once", action="store_true")
+    w.add_argument("--until-event", action="store_true", help="새 사용자 글이 오면 내보내고 끝낸다(Bash run_in_background 용, 대기 중 토큰 0)")
+    c = sp.add_parser("create")
+    c.add_argument("--title", required=True)
+    c.add_argument("--key")
+    c.add_argument("--repo", action="append")
+    c.add_argument("--no-agent", action="store_true")
+    x = sp.add_parser("launch")
+    x.add_argument("room_pos", nargs="?")
+    x.add_argument("--room")
+    x = sp.add_parser("leave")
+    x.add_argument("--room", required=True)
+    x = sp.add_parser("request-agent")
+    x.add_argument("--room", required=True)
+    x.add_argument("--source", default=store.MASTER)
+    x = sp.add_parser("rule-request")
+    x.add_argument("--room", required=True)
+    x.add_argument("--text", required=True)
+    t = sp.add_parser("typing")
+    t.add_argument("--room", required=True)
+    t.add_argument("--reply", help="답하는 사용자 글 id")
+    t.add_argument("--name", default="agent")
+    t.add_argument("--off", action="store_true", help="해제(--reply 없으면 방 전체)")
+    g = sp.add_parser("merge")
+    g.add_argument("--into", required=True)
+    g.add_argument("--title")
+    g.add_argument("sources", nargs="+")
+    sp.add_parser("rooms")
+    x = sp.add_parser("master-rewatch")
+    x.add_argument("--dry-run", action="store_true", help="보내지 않고 찾은 master 터미널만 출력")
+    sp.add_parser("pair-code", help="새 기기용 6자리 1회용 코드(10분) 만들어 출력")
+    a = ap.parse_args()
+    if a.cmd == "post":
+        cmd_post(a)
+    elif a.cmd == "watch":
+        cmd_watch(a)
+    elif a.cmd == "create":
+        print(*create_room(a.title, a.key, a.repo, agent=not a.no_agent and config.ORCA_ON))
+    elif a.cmd == "launch":
+        if not (a.room or a.room_pos):
+            sys.exit("방 키 필요")
+        launch(a.room or a.room_pos)
+    elif a.cmd == "request-agent":
+        print(request_agent(a.room, a.source))
+    elif a.cmd == "rule-request":
+        print(rule_request(a.room, a.text))
+    elif a.cmd == "leave":
+        print(leave(a.room))
+    elif a.cmd == "typing":
+        cmd_typing(a)
+    elif a.cmd == "merge":
+        for p in merge(a.into, a.sources, a.title):
+            print("보관:", p)
+    elif a.cmd == "master-rewatch":
+        print(master_rewatch(a.dry_run))
+    elif a.cmd == "pair-code":
+        import secrets as _s
+        code = f"{_s.randbelow(10**6):06d}"
+        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "pair-code")
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(f"{code} {time.time() + 600} 0")
+        print(code)
+    elif a.cmd == "rooms":
+        for r in store.list_rooms():
+            print(r["key"], r["title"], f"안읽음 {r['unread']}", f"결정 {len(r['pending'])}")
+
+
+if __name__ == "__main__":
+    main()

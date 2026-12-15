@@ -1,0 +1,51 @@
+"""AgentTalk 설정: config.json(없으면 기본값)을 읽는다. 경로 값은 ~ 를 풀고, 상대 경로는 root 기준.
+설정 파일 위치는 환경변수 AGENTTALK_CONFIG 로 바꿀 수 있다. 항목 설명은 config.example.json·README.md.
+"""
+import json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PATH = os.environ.get("AGENTTALK_CONFIG", os.path.join(HERE, "config.json"))
+try:
+    with open(PATH, encoding="utf-8") as _f:
+        C = json.load(_f)
+except OSError:
+    C = {}
+except ValueError as e:
+    sys.exit(f"config.json 문법 오류: {e}")
+
+
+def get(key, default=None):
+    v = C.get(key)
+    return default if v is None else v
+
+
+def _abs(p, base):
+    p = os.path.expanduser(p)
+    return os.path.realpath(p if os.path.isabs(p) else os.path.join(base, p))
+
+
+ROOT = _abs(get("root", "."), HERE)  # 문서 상대 경로(docs/…)의 기준 폴더
+
+
+def abspath(p):
+    """경로 값 → 절대 경로(root 기준). 빈 값이면 None."""
+    return _abs(p, ROOT) if p else None
+
+
+def path(key, default=None):
+    """경로 설정값(없으면 default). root 기준 상대 경로 허용. 둘 다 없으면 None."""
+    return abspath(get(key, default))
+
+
+MASTER = get("master_name", "master")  # 티켓 에이전트가 없는 방의 글을 받는 총괄 에이전트 이름
+# 고정 방: {키: {"title", "owner"(답하는 에이전트 이름), "worktree"(그 에이전트 폴더), "own_watch"(true 면 watch --all 에서 뺌)}}
+FIXED_ROOMS = get("fixed_rooms", {"_master": {"title": "master", "owner": MASTER, "worktree": "."}})
+FIXED_ROOMS.setdefault("_master", {"title": "master", "owner": MASTER, "worktree": "."})  # master 방은 항상 있음
+
+ORCA = get("orca", {})
+ORCA_ON = bool(ORCA.get("enabled", False))
+ORCA_BIN = ORCA.get("bin") or "orca"
+
+JIRA = get("jira", {})
+JIRA_SITE = (JIRA.get("site") or "").rstrip("/")
+JIRA_TARGETS = JIRA.get("transitions") or {}

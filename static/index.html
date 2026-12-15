@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentTalk</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#742787">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AgentTalk">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="/app.css">
+<script src="/vendor/marked.min.js"></script>
+<script src="/vendor/purify.min.js"></script>
+<script src="/app.js" defer></script>
+</head>
+<body data-mv="list">
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+ <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></symbol>
+ <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20c1 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7H17a5 5 0 0 0 5-5c0-5-4.5-9-10-9z"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+ <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 10.8V4h6v6.8l3 3.2H6z"/></symbol>
+ <symbol id="i-reply" viewBox="0 0 24 24"><path d="M9 17 4 12l5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></symbol>
+ <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></symbol>
+ <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+ <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+ <symbol id="i-power" viewBox="0 0 24 24"><path d="M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+ <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></symbol>
+ <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+ <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+ <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+ <symbol id="i-dn" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+ <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
+ <symbol id="i-drop" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9M3 21v-3l9-9M15 6l3-3 3 3-3 3"/></symbol>
+ <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
+ <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
+</svg>
+
+<main id="main">
+ <div id="dockLeft" class="dock hidden">
+  <button data-act="toggle" data-p="rooms" title="진행중인 Task 창 다시 열기"><span class="sq acc"><svg class="i"><use href="#i-right"/></svg></span><span class="vt">진행중인 Task 열기</span></button>
+ </div>
+
+ <aside id="roomsPanel" class="panel">
+  <div class="rtop">
+   <div class="row"><span class="small-b"><svg class="i acc-t"><use href="#i-layers"/></svg> 진행중인 Task</span>
+    <span class="row"><button id="notifBtn" class="ghost hidden" data-act="notifOn" title="새 결정·질문·완료·답장을 이 기기 알림으로 받기">알림 켜기</button><button class="addbtn acc" data-act="openAdd"><svg class="i"><use href="#i-plus"/></svg><span>추가</span></button>
+    <button class="x" data-act="toggle" data-p="rooms" title="진행중인 Task 창 닫기"><svg class="i"><use href="#i-x"/></svg></button></span></div>
+   <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" type="text" placeholder="Task 키, 작업 제목, 에이전트 검색..."></div>
+   <div class="tabs">
+    <button data-act="filter" data-f="ALL" class="on">전체 <span class="cnt" id="c-ALL">0</span></button>
+    <button data-act="filter" data-f="DECISION">결정필요 <span class="cnt b" id="c-DECISION">0</span></button>
+    <button data-act="filter" data-f="WORKING">진행중 <span class="cnt" id="c-WORKING">0</span></button>
+   </div>
+  </div>
+  <div class="sortbar"><span><svg class="i acc-t"><use href="#i-pin"/></svg> 결정필요 티켓 최상단 고정</span><span>최신 메시지순</span></div>
+  <div id="roomList"></div>
+ </aside>
+ <div class="resizer" id="rz-rooms" data-target="roomsPanel" data-edge="right" title="드래그하여 티켓 목록 넓이 조절"></div>
+
+ <section id="chatPanel">
+  <div id="chatHeader" class="phead"></div>
+  <div id="searchBar" class="hidden">
+   <svg class="i"><use href="#i-search"/></svg>
+   <input id="msgSearch" type="text" placeholder="이 방 대화 검색 (본문·인용·첨부 파일명)">
+   <span id="sCount">0/0</span>
+   <button data-act="sPrev" title="이전 결과(위) · Enter"><svg class="i"><use href="#i-up"/></svg></button>
+   <button data-act="sNext" title="다음 결과(아래) · Shift+Enter"><svg class="i"><use href="#i-dn"/></svg></button>
+   <button class="x" data-act="closeSearch" title="검색 닫기 (ESC)"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div id="mwatch" class="hidden"></div>
+  <div id="banner" class="hidden">
+   <div class="bl"><span class="pill acc"><svg class="i"><use href="#i-alert"/></svg> 결정 필요</span><p id="bannerText"></p></div>
+   <button data-act="gotoPending">바로가기 <svg class="i"><use href="#i-down"/></svg></button>
+  </div>
+  <div id="msgs"></div>
+  <div id="composer">
+   <div id="replyBar" class="bar2 hidden">
+    <div class="rl"><svg class="i acc-t"><use href="#i-reply"/></svg><img id="replyThumb" class="hidden" alt=""><div style="min-width:0"><div class="rs" id="replyWho"></div><div class="rt" id="replyText"></div></div></div>
+    <button class="x" data-act="cancelReply" title="답장 취소 (ESC)"><svg class="i"><use href="#i-x"/></svg></button>
+   </div>
+   <div id="imgBar" class="bar2 hidden"></div>
+   <div class="tools">
+    <label title="이미지 파일 선택"><svg class="i"><use href="#i-image"/></svg><span>사진 첨부</span><input type="file" id="fileInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="hidden"></label>
+    <label title="모든 종류의 파일 선택(20MB까지)"><svg class="i"><use href="#i-clip"/></svg><span>파일 첨부</span><input type="file" id="anyFileInput" multiple class="hidden"></label>
+    <button data-act="latestShot" title="맥 스크린샷 폴더의 가장 최근 캡처 첨부"><svg class="i"><use href="#i-camera"/></svg><span>최근 캡처 첨부</span></button>
+    <button data-act="openSkills" title="스킬 골라 입력창 앞에 /스킬이름 넣기"><svg class="i"><use href="#i-layers"/></svg><span>스킬</span></button>
+   </div>
+   <div class="inrow">
+    <textarea id="chatInput" rows="2" placeholder="에이전트에게 지시사항, 질문 답변을 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
+    <button id="sendBtn" class="acc" data-act="send"><svg class="i"><use href="#i-send"/></svg><span>전송</span></button>
+   </div>
+  </div>
+ </section>
+ <div class="resizer" id="rz-md" data-target="mdPanel" data-edge="left" title="드래그하여 MD 뷰어 넓이 조절"></div>
+
+ <aside id="mdPanel" class="panel">
+  <div class="phead">
+   <div class="mdh"><button class="ghost mob" data-act="mchat" title="채팅으로">←</button><div class="mdi"><svg class="i"><use href="#i-file"/></svg></div><div style="min-width:0"><h2>생성된 Markdown 산출물</h2><p id="mdMeta">문서 없음</p></div></div>
+   <div class="row"><button class="ghost" data-act="copyMd" title="마크다운 원문 복사"><svg class="i"><use href="#i-copy"/></svg><span>복사</span></button>
+   <button class="x" data-act="toggle" data-p="md" title="MD 뷰어 창 닫기"><svg class="i"><use href="#i-x"/></svg></button></div>
+  </div>
+  <div id="mdTabs"></div>
+  <div id="mdSearchBar" class="hidden">
+   <svg class="i"><use href="#i-search"/></svg>
+   <input id="mdSearch" type="text" placeholder="이 문서에서 검색">
+   <span id="mdCount"></span>
+   <button data-act="mPrev" title="이전 결과(위) · Shift+Enter"><svg class="i"><use href="#i-up"/></svg></button>
+   <button data-act="mNext" title="다음 결과(아래) · Enter"><svg class="i"><use href="#i-dn"/></svg></button>
+   <button class="x" data-act="closeMdSearch" title="검색 닫기 (ESC)"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div id="mdBody" class="markdown-body"></div>
+ </aside>
+
+ <div id="dockRight" class="dock hidden">
+  <button id="db-chat" class="hidden" data-act="toggle" data-p="chat" title="채팅방 창 다시 열기"><span class="sq acc"><svg class="i"><use href="#i-chat"/></svg></span><span class="vt">채팅 열기</span></button>
+  <button id="db-md" class="hidden" data-act="toggle" data-p="md" title="MD 뷰어 창 다시 열기"><span class="sq acc"><svg class="i"><use href="#i-file"/></svg></span><span class="vt">MD뷰어 열기</span></button>
+ </div>
+</main>
+<!-- 폰 전용 하단 탭(참고 디자인): 목록 · 채팅 · 문서. 지금 칸은 body[data-mv] 로 강조 -->
+<nav id="mnav" class="mob">
+ <button data-act="mtab" data-v="list"><span class="mi"><svg class="i"><use href="#i-layers"/></svg><span id="mnavBadge" class="badge hidden">0</span></span><span>Task 목록</span></button>
+ <button data-act="mtab" data-v="chat"><span class="mi"><svg class="i"><use href="#i-chat"/></svg></span><span>채팅방</span></button>
+ <button data-act="mtab" data-v="md"><span class="mi"><svg class="i"><use href="#i-file"/></svg></span><span>문서</span></button>
+</nav>
+
+<div id="addModal" class="modal hidden">
+ <div class="mbox">
+  <div class="mhead"><div class="mic acc"><svg class="i"><use href="#i-plus"/></svg></div><div><h3>새 Task 추가 및 에이전트 방 개설</h3><p class="sub">등록 즉시 전용 티켓 에이전트 방과 task-plan.md가 생성됩니다.</p></div></div>
+  <div class="fld"><label class="t">Task / 티켓 키</label><input id="newKey" type="text" placeholder="예: PROJ-123"><div class="note">비우면 방을 만들지 않고 master 방에서 먼저 논의합니다.</div></div>
+  <div class="fld"><label class="t">작업 제목 <span class="acc-t">*</span></label><input id="newTitle" type="text" placeholder="예: 로그인 화면 문구 수정"></div>
+  <div class="fld"><label class="t">다룰 레포(티켓 에이전트가 지시할 곳)</label><div class="chips" id="newRepos"></div></div>
+  <div class="mfoot"><button class="btn line" data-act="closeAdd">취소</button><button class="btn acc" data-act="confirmAdd"><svg class="i"><use href="#i-check"/></svg> Task 생성 및 입장</button></div>
+ </div>
+</div>
+
+<div id="leaveModal" class="modal hidden">
+ <div class="mbox leavebox">
+  <div class="mhead"><div class="mic" style="background:rgba(103,32,120,.12);color:#672078;border-radius:50%;width:44px;height:44px"><svg class="i"><use href="#i-power"/></svg></div><div><h3>채팅방 나가기 및 에이전트 정리</h3><p class="sub" id="leaveTitle"></p></div></div>
+  <div class="lv"><p>채팅방을 나가면 아래가 정리됩니다:</p>
+   <div><svg class="i" style="color:#672078"><use href="#i-check"/></svg><span>티켓 에이전트 터미널·세션 <b>즉시 종료</b></span></div>
+   <div><svg class="i" style="color:#672078"><use href="#i-check"/></svg><span>에이전트 작업 공간(워크트리) <b>삭제</b> — 레포 작업 워크트리는 그대로</span></div>
+   <div><svg class="i" style="color:#672078"><use href="#i-check"/></svg><span>대화 내역과 <code>.md</code> 산출물 <b>보관함으로 이동</b></span></div>
+  </div>
+  <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn line" data-act="closeLeave">취소</button><button class="btn" style="background:#672078;color:#fff" data-act="confirmLeave">나가기 및 에이전트 종료</button></div>
+ </div>
+</div>
+<div id="doneModal" class="modal hidden">
+ <div class="mbox leavebox">
+  <div class="mhead"><div class="mic" style="background:rgba(103,32,120,.12);color:#672078;border-radius:50%;width:44px;height:44px"><svg class="i"><use href="#i-check"/></svg></div><div><h3>Jira 완료 — 터미널까지 제거할까요?</h3><p class="sub" id="doneTitle"></p></div></div>
+  <div class="lv"><p>「예」를 누르면 「채팅방 나가기」와 같이 정리됩니다:</p>
+   <div><svg class="i" style="color:#672078"><use href="#i-check"/></svg><span>티켓 에이전트 터미널·세션 <b>종료</b>, 에이전트 워크트리 <b>삭제</b></span></div>
+   <div><svg class="i" style="color:#672078"><use href="#i-check"/></svg><span>대화 내역과 <code>.md</code> 산출물 <b>보관함으로 이동</b></span></div>
+   <p>「아니요」는 Jira 상태만 바꾸고 방·터미널은 그대로 둡니다.</p>
+  </div>
+  <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn line" data-act="closeDone">아니요</button><button class="btn" style="background:#672078;color:#fff" data-act="confirmDone">예, 터미널까지 제거</button></div>
+ </div>
+</div>
+<div id="stopModal" class="modal hidden">
+ <div class="mbox leavebox">
+  <div class="mhead"><div class="mic" style="background:rgba(103,32,120,.12);color:#672078;border-radius:50%;width:44px;height:44px"><svg class="i"><use href="#i-x"/></svg></div><div><h3>이 작업을 중단할까요?</h3><p class="sub">작성 중인 답변 작업을 멈춥니다.</p></div></div>
+  <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn line" data-act="closeStop">취소</button><button class="btn" style="background:#672078;color:#fff" data-act="confirmStop">중단</button></div>
+ </div>
+</div>
+<div id="skillModal" class="modal hidden" data-act="closeSkillsBg">
+ <div class="mbox skbox">
+  <div class="skh"><h3>스킬 선택</h3><button class="x" data-act="closeSkills" title="닫기 (ESC)"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="skillQ" type="text" placeholder="스킬 이름·설명 검색"></div>
+  <div id="skillList"></div>
+  <p class="sknote">고르면 입력창 맨 앞에 /스킬이름 이 들어갑니다. 보내기는 직접 하세요.</p>
+ </div>
+</div>
+<div id="toasts"></div>
+<div id="notifStack"></div>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "port": 4900,
+  "root": ".",
+  "rooms_dir": "docs/rooms",
+  "doc_dirs": ["docs"],
+  "extra_image_dirs": [],
+  "master_name": "master",
+  "fixed_rooms": {
+    "_master": {"title": "master", "owner": "master", "worktree": "."}
+  },
+  "repos": [],
+  "capture_dir": null,
+  "avatar_dir": null,
+  "chatlog_dirs": {},
+  "events_dir": null,
+  "extra_hosts": [],
+  "remote_network": null,
+  "utc_offset_hours": 9,
+  "jira": {
+    "site": "",
+    "jql": "assignee = currentUser() AND statusCategory = \"In Progress\" ORDER BY updated DESC",
+    "transitions": {"inprogress": "", "done": "", "pending": ""},
+    "auto_rooms": false
+  },
+  "orca": {
+    "enabled": false,
+    "bin": "orca",
+    "base_branch": "main",
+    "agent_prompt_prefix": "",
+    "agent_plugins": {}
+  },
+  "workspaces_dir": null,
+  "agent_rules_file": "rules/ticket-agent-rules.md",
+  "master_rules_file": "rules/master.md",
+  "orca_profile_db": "~/Library/Application Support/orca/profiles/local-default/profile-state.db",
+  "hook_skip_prefixes": []
+}

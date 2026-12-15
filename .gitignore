@@ -1,0 +1,12 @@
+# 실제 설정(경로·주소)
+config.json
+# 데이터: 방 대화·첨부·문서, 옛 로그, 세션 상태·토큰·인증서 키
+docs/
+handoffs/
+state/
+*.log
+.env
+*.env
+*.pem
+__pycache__/
+.DS_Store

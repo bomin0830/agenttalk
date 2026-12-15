@@ -1,0 +1,95 @@
+# AgentTalk
+
+[English](README.en.md)
+
+AI 코딩 에이전트(Claude Code)와 사람이 티켓 단위 대화방으로 주고받는 로컬 웹 도구.
+티켓 1개 = 방 1개. 에이전트는 `at.py`로 보고·질문·결정 카드를 올리고, 사람은 브라우저에서 답한다.
+Python 표준 라이브러리만 쓰고, 데이터는 방 폴더의 jsonl 파일에 쌓인다.
+
+## 설치·실행
+
+필요한 것: Python 3.9+, zsh(`start.sh`·`stop.sh`는 zsh 전용이라 macOS 기본 셸로 돈다. Linux는 zsh를 깔거나 `python3 server.py`로 띄운다). 선택: [Orca](https://github.com/stablyai/orca) CLI(에이전트 자동 생성·종료), Claude Code.
+
+```sh
+cp config.example.json config.json   # 필요한 값만 고친다(설정 파일이 없어도 기본값으로 뜬다)
+./start.sh                           # http://localhost:4900
+./stop.sh
+```
+
+포트만 바꾸려면 `AGENTTALK_PORT=4950 ./start.sh`. 앞에서 띄우려면 `python3 server.py`.
+
+- 포트·PID 충돌 주의: 한 컴퓨터에 AgentTalk를 둘 이상 설치하면 포트를 서로 다르게 둔다. PID 파일은 설치 폴더의 `state/agenttalk-<포트>.pid`라 `stop.sh`는 자기 설치가 띄운 서버만 끈다.
+
+## 폰 등 다른 기기에서 접속
+
+1. `remote_network`에 접속을 허용할 대역을 넣는다(예: Tailscale `100.64.0.0/10`). 기본값 `null`은 이 컴퓨터(loopback)에서만 열린다.
+2. `extra_hosts`에 그 기기가 쓰는 주소(Tailscale IP·호스트 이름)를 넣고 서버를 다시 띄운다.
+3. 처음 한 번 `http://<주소>:<포트>/?t=<토큰>`으로 연다. 토큰은 서버가 처음 뜰 때 만든 `state/phone-token` 파일의 값이다. 한 번 열면 쿠키가 남아 다음부터는 `?t=` 없이 열린다.
+4. 토큰을 옮기기 번거로우면 `python3 at.py pair-code`가 내는 6자리 1회용 코드(10분)를 `?t=<코드>`로 써도 된다.
+
+## 에이전트 쪽 명령
+
+```sh
+python3 at.py create --title "로그인 문구 수정" --key PROJ-123 --no-agent   # 방 만들기
+python3 at.py post --room PROJ-123 --from PROJ-123 --type REPORT --text "착수" --progress 10
+python3 at.py post --room PROJ-123 --from PROJ-123 --type DECISION --title "방식 선택" \
+  --option "A|기존 화면 고치기|권장|변경 적음" --option "B|새 화면"
+python3 at.py watch --room PROJ-123 --until-event   # 사람이 쓴 글이 오면 출력하고 끝남(대기 중 토큰 0)
+python3 at.py rooms
+```
+
+전체 명령은 `python3 at.py -h`, 파일 맨 위 설명 참고.
+
+## master 운영 (Orca를 쓸 때)
+
+master는 티켓 에이전트가 없는 방의 글에 답하고, 티켓 에이전트를 띄우는 Claude Code 세션이다. 규칙은 `rules/master.md`, 티켓 에이전트 규칙은 `rules/ticket-agent-rules.md`(설정 `master_rules_file`·`agent_rules_file`로 바꿀 수 있다).
+
+1. `root` 폴더(Orca에 등록된 git 레포)에서 Claude Code를 열고 `rules/master.md`를 읽게 한다.
+2. 감시를 켠다: `python3 at.py watch --all --name <master_name> --until-event`(Bash 백그라운드). `--name`은 `master_name`과 같아야 한다.
+3. 화면 [+ 추가]·[에이전트 생성 요청]이 오면 watch에 `[에이전트 생성 요청] <키> …`가 나온다. master가 규칙 파일을 확인한 뒤 `python3 at.py launch --room <키>`로 티켓 에이전트를 띄운다. launch는 `<workspaces_dir>/<키>`에 Orca 워크트리를 만들고 `CLAUDE.local.md`(규칙 원본 경로)와 hook을 넣은 뒤 Claude Code를 실행한다.
+4. 방을 끝내면 `python3 at.py leave --room <키>`(화면 [채팅방 나가기]와 같음).
+
+Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`는 방만 만들고 에이전트는 띄우지 않는다.
+
+터미널 대화를 방에 남기려면 Claude Code Stop hook에 `python3 <이 폴더>/hook_chatlog.py`를 건다.
+
+## 설정 (config.json)
+
+상대 경로는 `root` 기준이다. 비워 두면 기본값.
+
+| 항목 | 기본값 | 설명 |
+|---|---|---|
+| `port` | 4900 | http 포트. https는 port+1(`state/tls/cert.pem`·`key.pem`이 있을 때만) |
+| `root` | `.` | 문서 경로(`docs/…`)의 기준 폴더. Orca를 쓰면 Orca에 등록된 git 레포여야 한다(launch가 이 레포에서 워크트리를 만든다) |
+| `rooms_dir` | `docs/rooms` | 방 데이터 폴더(대화·첨부) |
+| `doc_dirs` | `["docs"]` | 화면 문서 칸에서 열 수 있는 폴더 |
+| `extra_image_dirs` | `[]` | md 안 절대 경로 이미지를 보여 줄 폴더 |
+| `master_name` | `master` | 에이전트가 없는 방의 글을 받는 총괄 에이전트 이름 |
+| `fixed_rooms` | `_master`만 | 항상 있는 방. `title`, `owner`(답하는 에이전트), `worktree`(그 에이전트 폴더), `own_watch`(true면 `watch --all`에서 뺌) |
+| `repos` | `[]` | [+ 추가] 화면의 레포 목록(Orca가 꺼져 있을 때) |
+| `capture_dir` | 없음(꺼짐) | [최근 캡처 첨부]가 읽는 폴더(예: `~/Desktop`). 비우면 이 버튼이 아무것도 첨부하지 않는다 |
+| `avatar_dir` | 없음 | 방 아바타 이미지 폴더 |
+| `chatlog_dirs` | `{}` | 방별 지난 대화 md 폴더 `{방 키: 폴더}` |
+| `events_dir` | 없음 | 옛 로그 형식으로도 내보낼 폴더(없으면 끔) |
+| `extra_hosts` | `[]` | 폰 등 다른 기기에서 접속할 때 쓰는 IP·호스트 이름 |
+| `remote_network` | 없음(로컬만) | 토큰을 받고 접속을 허용할 대역(예: Tailscale `100.64.0.0/10`). `null`이면 로컬만 |
+| `utc_offset_hours` | 9 | 시간 표시 기준 |
+| `jira.site` | 없음 | 예: `https://<사이트>.atlassian.net`. 비우면 Jira 버튼을 숨긴다. 채우면 `~/.config/agenttalk/jira.env` 토큰이 자동으로 쓰인다 |
+| `jira.transitions` | 비움 | 상태 바꾸기 메뉴의 목표 상태 id. 비운 항목은 숨김 |
+| `jira.jql`, `jira.auto_rooms` | 진행 중 내 티켓, false | true면 Orca Jira 연결로 5분마다 방 자동 개설 |
+| `orca.enabled` | false | Orca CLI로 에이전트 생성(`at.py launch`)·종료(`leave`)·중단·레포 목록 |
+| `orca.base_branch`, `agent_prompt_prefix`, `agent_plugins` | `main`, 없음, 없음 | 에이전트 워크트리 기준 브랜치, 첫 프롬프트 앞말, 켤 Claude Code 플러그인 |
+| `workspaces_dir` | 없음 | 티켓 에이전트 워크트리 폴더(`<폴더>/<키>`). Orca가 실제로 워크트리를 만드는 위치와 같아야 한다. Orca 기능·hook에 필요 |
+| `agent_rules_file`, `master_rules_file` | 이 폴더의 `rules/ticket-agent-rules.md`, `rules/master.md` | 에이전트가 매번 읽을 규칙 파일 |
+| `orca_profile_db`, `hook_skip_prefixes` | Orca 기본 위치, `[]` | hook이 자동 실행 프롬프트를 거르는 데 씀 |
+
+Jira 토큰은 설정 파일이 아니라 `~/.config/agenttalk/jira.env`(권한 600)에 둔다: `JIRA_EMAIL=…`, `JIRA_API_TOKEN=…`.
+
+## 보안
+
+- 0.0.0.0에 바인드하지만 loopback만 바로 허용, `remote_network` 대역은 토큰 쿠키가 있어야 하고, 나머지는 403.
+- **프록시·터널(tailscale serve/funnel, ngrok, ssh -R 등) 뒤에 두지 말 것.** 서버에는 요청이 loopback에서 온 것으로 보여 토큰 없이 열린다. 다른 기기 접속은 위 「폰 등 다른 기기에서 접속」 방법만 쓴다.
+- 토큰·인증서·세션 상태는 `state/`에 생기며 git에 넣지 않는다(`.gitignore`).
+- 방 데이터(`docs/`)도 git에 넣지 않는다.
+
+License: MIT
