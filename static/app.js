@@ -575,9 +575,10 @@ function decisionHtml(m, g) {
   const optHtml = opts.map(o => {
     const chosen = res.choices ? res.choices.includes(o.key) : res.choice && res.choice === o.key;
     const on = pend && multi && sel.has(o.key);
+    const same = !o.label || o.label.trim() === String(o.key).trim();  // 라벨만 준 선택지: 한 번만 표시
     const act = !pend ? 'disabled' : multi ? `data-act="toggleOpt" data-id="${esc(m.id)}" data-c="${esc(o.key)}" aria-pressed="${on}"` : `data-act="choose" data-id="${esc(m.id)}" data-c="${esc(o.key)}"`;
     return `<button class="opt ${o.recommended ? 'rec' : ''} ${on ? 'on' : ''}" ${act} style="${chosen ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">
-      ${multi && pend ? `<span class="cb">${on ? icon('check') : ''}</span>` : ''}<span class="ok">${chosen ? icon('check') : esc(o.key)}</span><span><span>${esc(o.label)}</span>${o.recommended ? '<span class="rb">권장</span>' : ''}${o.why ? `<span class="why">${esc(o.why)}</span>` : ''}</span></button>`;
+      ${multi && pend ? `<span class="cb">${on ? icon('check') : ''}</span>` : ''}${same ? (chosen ? `<span class="ok">${icon('check')}</span>` : '') : `<span class="ok">${chosen ? icon('check') : esc(o.key)}</span>`}<span class="ob">${same ? `<span class="okt">${esc(o.key)}</span>` : `<span>${esc(o.label)}</span>`}${o.recommended ? '<span class="rb">권장</span>' : ''}${o.why ? `<span class="why">${esc(o.why)}</span>` : ''}</span></button>`;
   }).join('');
   const actions = pend ? `<div class="dact"><input type="text" placeholder="메모(선택) — 반려 사유 등" data-note="${esc(m.id)}">
      ${multi ? `<button class="btn acc" data-act="submitMulti" data-id="${esc(m.id)}" ${sel.size ? '' : 'disabled'}>${icon('check')}제출</button>` : opts.length ? '' : `<button class="btn acc" data-act="approve" data-id="${esc(m.id)}">${icon('check')}승인</button>`}
@@ -1006,8 +1007,8 @@ function renderNotifs() {
 // ---------- 스킬 선택: 고르면 입력창 맨 앞에 「/스킬이름 」(보내기는 사용자가) ----------
 const SKKEY = 'agenttalk.skillRecent';
 const skRecent = () => { try { return JSON.parse(localStorage.getItem(SKKEY) || '[]'); } catch (e) { return []; } };
-function skFiltered() {
-  const q = $('skillQ').value.trim().toLowerCase(), rec = skRecent();
+function skFiltered(q = $('skillQ').value.trim().toLowerCase()) {
+  const rec = skRecent();
   const rank = n => { const i = rec.indexOf(n); return i < 0 ? 1e9 : i; };
   return (S.skills || []).filter(x => !q || (x.name + ' ' + x.desc).toLowerCase().includes(q))
     .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
@@ -1026,6 +1027,52 @@ async function openSkills() {
     try { S.skills = (await api('/api/skills')).skills || []; } catch (e) { S.skills = null; $('skillList').innerHTML = `<div class="empty">목록을 못 불러왔습니다: ${esc(e.message)}</div>`; return; }
     renderSkills();
   }
+}
+// ---------- 입력창 「/」 자동완성: 줄 맨 앞·공백 뒤 「/글자」 → 입력창 위 팝업, 고르면 스킬 버튼과 같은 결과 ----------
+const SL = { open: false, start: -1, q: '', idx: 0, off: -1, loading: false }; // off = Esc로 닫은 「/」 위치(같은 토큰엔 다시 안 뜸)
+function slashCheck() {
+  const inp = $('chatInput'), pos = inp.selectionStart;
+  const m = inp.selectionEnd === pos && inp.value.slice(0, pos).match(/(^|\s)\/([^\s/]*)$/);
+  if (!m) { SL.off = -1; return slashClose(); }
+  const start = pos - m[2].length - 1;
+  if (start === SL.off) return slashClose();
+  if (!SL.open || SL.start !== start || SL.q !== m[2]) SL.idx = 0;
+  Object.assign(SL, { open: true, start, q: m[2] });
+  renderSlash();
+  if (!S.skills && !SL.loading) {
+    SL.loading = true;
+    api('/api/skills').then(r => { S.skills = r.skills || []; }, () => {}).finally(() => { SL.loading = false; if (SL.open) renderSlash(); });
+  }
+}
+function slashList() { return S.skills ? skFiltered(SL.q.toLowerCase()) : []; }
+function renderSlash() {
+  const box = $('slashPop'); box.classList.remove('hidden');
+  if (!S.skills) { box.innerHTML = `<div class="empty">${SL.loading ? '불러오는 중…' : '목록을 못 불러왔습니다.'}</div>`; return; }
+  const list = slashList(), rec = skRecent();
+  if (SL.idx >= list.length) SL.idx = Math.max(0, list.length - 1);
+  box.innerHTML = list.length ? list.map((x, i) => `<button class="sk ${i === SL.idx ? 'on' : ''}" data-act="slashPick" data-n="${esc(x.name)}" title="${esc(x.desc)}"><b>/${esc(x.name)}</b><span class="src">${rec.includes(x.name) ? '최근 · ' : ''}${esc(x.src)}</span><p>${esc(x.desc)}</p></button>`).join('')
+    : '<div class="empty">맞는 스킬 없음</div>';
+  box.querySelector('.sk.on')?.scrollIntoView({ block: 'nearest' });
+}
+function slashClose() { SL.open = false; $('slashPop').classList.add('hidden'); }
+function slashPick(name) {
+  const inp = $('chatInput'), end = SL.start + 1 + SL.q.length;
+  inp.value = inp.value.slice(0, SL.start) + inp.value.slice(end).replace(/^ /, ''); // 친 「/글자」를 지우고
+  slashClose(); SL.off = -1;
+  pickSkill(name); // 스킬 버튼으로 고를 때와 같은 결과(맨 앞 「/스킬이름 」)
+}
+function slashKey(e) { // 팝업이 열려 있으면 처리하고 true
+  if (!SL.open) return false;
+  const list = slashList();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (list.length) { SL.idx = (SL.idx + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; renderSlash(); } return true;
+  }
+  if (e.key === 'Enter' || e.key === 'Tab') {
+    if (e.isComposing) return true; // 한글 조합 중 Enter 는 무시
+    e.preventDefault(); if (list[SL.idx]) slashPick(list[SL.idx].name); return true;
+  }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); SL.off = SL.start; slashClose(); return true; }
+  return false;
 }
 const closeSkills = () => $('skillModal').classList.add('hidden');
 function pickSkill(name) {
@@ -1080,7 +1127,7 @@ document.addEventListener('click', e => {
     openSearch, closeSearch: () => closeSearch(true), sPrev: () => stepHit(-1), sNext: () => stepHit(1),
     closeMdSearch, mPrev: () => mdStep(-1), mNext: () => mdStep(1),
     latestShot, send,
-    openSkills, closeSkills, pickSkill: () => pickSkill(el.dataset.n),
+    openSkills, closeSkills, pickSkill: () => pickSkill(el.dataset.n), slashPick: () => slashPick(el.dataset.n),
     closeSkillsBg: () => { if (e.target === el) closeSkills(); },
     showAll: () => { S.showAll = true; renderChat(false); },
     zoom: () => { const z = document.createElement('div'); z.id = 'zoom'; z.innerHTML = `<img src="${esc(el.src)}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); },
@@ -1159,7 +1206,12 @@ $('msgSearch').addEventListener('keydown', e => {
   if (e.target.value.trim() !== S.sq.q) { clearTimeout(sqTimer); S.sq.q = e.target.value.trim(); findHits(false); return S.sq.hits.length ? showHit() : renderChat(false); }
   stepHit(e.shiftKey ? 1 : -1);
 });
-$('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$('chatInput').addEventListener('keydown', e => { if (slashKey(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$('chatInput').addEventListener('input', slashCheck);
+$('chatInput').addEventListener('click', slashCheck);
+$('chatInput').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('chatInput')) slashClose(); }, 150));
+$('slashPop').addEventListener('mousedown', e => e.preventDefault()); // 목록을 눌러도 입력창 포커스 유지
+document.addEventListener('pointerdown', e => { if (SL.open && !e.target.closest?.('#slashPop, #chatInput')) slashClose(); }, true);
 $('newTitle').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) confirmAdd(); });
 $('search').addEventListener('input', e => { S.q = e.target.value; renderList(); });
 $('fileInput').addEventListener('change', e => { [...e.target.files].forEach(f => addFile(f)); e.target.value = ''; });
