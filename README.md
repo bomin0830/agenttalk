@@ -68,6 +68,7 @@ Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`는 방만 만들�
 | `fixed_rooms` | `_master`만 | 항상 있는 방. `title`, `owner`(답하는 에이전트), `worktree`(그 에이전트 폴더), `own_watch`(true면 `watch --all`에서 뺌) |
 | `repos` | `[]` | [+ 추가] 화면의 레포 목록(Orca가 꺼져 있을 때) |
 | `capture_dir` | 없음(꺼짐) | [최근 캡처 첨부]가 읽는 폴더(예: `~/Desktop`). 비우면 이 버튼이 아무것도 첨부하지 않는다 |
+| `todo_dir` | `docs/todo` | 입력창에서 `/todo 내용`을 보내면 날짜별 `YYYY-MM-DD.md`에 `- [ ] 내용 (HH:mm)` 한 줄이 쌓이는 폴더(티켓 방이면 `[키] 내용`). master 방 MD 뷰어 맨 앞에 오늘 파일이 고정된다 |
 | `avatar_dir` | 없음 | 방 아바타 이미지 폴더 |
 | `chatlog_dirs` | `{}` | 방별 지난 대화 md 폴더 `{방 키: 폴더}` |
 | `events_dir` | 없음 | 옛 로그 형식으로도 내보낼 폴더(없으면 끔) |

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """AgentTalk 로컬 서버 (LLM 없음. 0.0.0.0 바인드지만 loopback·Tailscale 만 허용, Tailscale 은 토큰 필요). 원본은 docs/rooms/<키>/messages.jsonl.
-설정: config.json(README.md 참고). 환경변수: AGENTTALK_PORT(config port 보다 우선), AGENTTALK_ROOMS(시험용 방 폴더), AGENTTALK_CONFIG(설정 파일 경로)
+설정: config.json(README.md 참고). 환경변수: AGENTTALK_PORT(config port 보다 우선), AGENTTALK_ROOMS(시험용 방 폴더), AGENTTALK_CONFIG(설정 파일 경로), AGENTTALK_TODO_DIR(시험용 TODO 폴더)
 """
 import base64, glob, hmac, ipaddress, json, mimetypes, os, re, secrets, subprocess, sys, threading, time, urllib.parse
 from datetime import datetime
@@ -39,6 +39,8 @@ STATIC = {"/": "static/index.html", "/app.js": "static/app.js", "/app.css": "sta
 PUBLIC = {"/favicon.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/ca.pem"}  # 토큰 없이 받는 것(ca.pem 은 공개 루트 인증서)
 CHATLOG_DIRS = {k: config.abspath(v) for k, v in config.get("chatlog_dirs", {}).items()}  # 선택: 방별 지난 대화 md 폴더
 SHOT_DIR = config.path("capture_dir")  # [최근 캡처 첨부]가 읽는 폴더(비우면 꺼짐)
+TODO_DIR = os.environ.get("AGENTTALK_TODO_DIR") or config.path("todo_dir", "docs/todo")  # 입력창 /todo 로 쌓는 날짜별 TODO md. master 방 MD 뷰어 맨 앞에 고정
+FILE_ROOTS.append(os.path.realpath(TODO_DIR))  # 다른 폴더로 바꿔도 화면에서 열리게
 MAX_BODY = 200 * 1024 * 1024
 MAX_IMG, MAX_IMGS = 10 * 1024 * 1024, 6
 MAX_FILE, MAX_FILES = 20 * 1024 * 1024, 6
@@ -245,9 +247,45 @@ def bridge_user(key, m, by):
         os.close(fd)
 
 
+TODO_LOCK = threading.Lock()
+
+
+def todo_path(t=None):
+    return os.path.join(TODO_DIR, (t or store.now()).strftime("%Y-%m-%d") + ".md")
+
+
+def add_todo(text, key=""):
+    """오늘(utc_offset_hours 기준) TODO md 에 「- [ ] 내용 (HH:mm)」 한 줄 덧붙인다. 티켓 방(키가 _ 로 시작하지 않음)이면 「[키] 내용」. 파일이 없으면 제목 줄과 함께 만든다."""
+    text = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(text or ""))).strip()[:500]
+    if not text:
+        raise ValueError("todo_empty")
+    key = str(key or "")
+    if key and not key.startswith("_") and store.KEY_RE.match(key):
+        text = f"[{key}] {text}"
+    t = store.now()
+    p = todo_path(t)
+    with TODO_LOCK:
+        os.makedirs(TODO_DIR, exist_ok=True)
+        head = "" if os.path.isfile(p) and os.path.getsize(p) else f"# TODO {t:%Y-%m-%d}\n\n"
+        if not head:
+            with open(p, "rb") as f:
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    head = "\n"
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(f"{head}- [ ] {text} ({t:%H:%M})\n")
+    return {"path": os.path.relpath(p, store.ROOT), "date": f"{t:%Y-%m-%d}"}
+
+
 def room_docs(key):
     d = store.room_dir(key)
     seen, out = set(), []
+    if key == "_master":  # 오늘 TODO: 파일이 없어도 맨 앞 탭으로 고정(화면이 빈 상태 안내)
+        p = todo_path()
+        rel = os.path.relpath(p, store.ROOT)
+        seen.add(rel)
+        out.append({"path": rel, "name": "오늘 TODO " + os.path.basename(p)[5:-3], "mtime": int(os.stat(p).st_mtime) if os.path.isfile(p) else 0,
+                    "pin": True, "missing": not os.path.isfile(p)})
 
     def add(rel, label=None):
         p = os.path.realpath(os.path.join(store.ROOT, rel))
@@ -365,6 +403,8 @@ def list_skills():
     def add(name, desc, src):
         if name and SKILL_NAME_RE.match(name) and name not in found:
             found[name] = {"name": name, "desc": desc or "", "src": src}
+
+    add("todo", "오늘 TODO에 추가 — /todo 내용", "AgentTalk")  # 화면 자체 명령(보내면 방 글 대신 오늘 TODO md 에 한 줄)
 
     for base, src in ((os.path.join(store.ROOT, ".claude", "skills"), "프로젝트"), (os.path.join(SKILL_HOME, "skills"), "사용자")):
         for p in sorted(glob.glob(os.path.join(base, "*", "SKILL.md"))):
@@ -597,6 +637,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "key": key, "existed": True})
             at.create_room(title, key, repos, agent="request")  # 에이전트는 master 가 at.py launch 로(화면은 요청만)
             return self._json(200, {"ok": True, "key": key, "requested": True})
+        if path == "/api/todo":
+            return self._json(200, dict(ok=True, **add_todo(body.get("text"), body.get("room"))))
         m = re.match(r"^/api/jira/([^/]+)/transition$", path)
         if m:
             key, target, c = m.group(1), body.get("to"), jira_conf()

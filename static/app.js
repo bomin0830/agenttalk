@@ -686,6 +686,8 @@ async function send() {
   if (!S.active || sending) return;
   const key = S.active, inp = $('chatInput'), text = inp.value.trim();
   if (!text && !S.pending.length && !S.files.length) return;
+  const todo = text.match(/^\/todo(?:\s+([\s\S]*))?$/); // /todo 내용 → 방 글로 보내지 않고 오늘 TODO md 에 한 줄
+  if (todo) return addTodo(key, (todo[1] || '').trim());
   sending = true;
   try {
     await api(`/api/rooms/${enc(key)}/messages`, {text, replyTo: S.replyTo ? S.replyTo.id : '', images: S.pending.map(p => ({name: p.name, data: p.data})),
@@ -694,6 +696,18 @@ async function send() {
     if (S.active === key) { inp.value = ''; S.pending = []; S.files = []; S.replyTo = null; renderImgs(); renderReply(); S.msgsSig = ''; await loadMsgs(true); }
     loadRooms();
   } catch (e) { toast('전송 실패: ' + ({file_too_big: '20MB가 넘는 파일이 있습니다.', bad_file: '파일을 읽지 못했습니다.', bad_size: '첨부 전체 크기가 너무 큽니다.', image_too_big: '사진 한 장은 10MB까지입니다.'}[e.message] || e.message)); }
+  sending = false;
+}
+
+async function addTodo(key, text) {
+  if (!text) return toast('「/todo 내용」처럼 내용을 함께 적어 주세요.');
+  sending = true;
+  try {
+    const r = await api('/api/todo', {text, room: key}); // 티켓 방이면 서버가 「[키] 」를 앞에 붙임
+    if (S.active === key) { $('chatInput').value = ''; slashClose(); saveDraft(key); }
+    toast(`오늘 TODO(${r.date})에 추가했습니다.`);
+    loadDocs();
+  } catch (e) { toast('TODO 추가 실패: ' + e.message); }
   sending = false;
 }
 
@@ -716,12 +730,18 @@ function renderDocs() {
     tabs.innerHTML = ''; $('mdMeta').textContent = '문서 없음'; S.docText = ''; S.docSig = ''; body.classList.remove('hview');
     body.innerHTML = `<div class="empty">이 Task에서 생성된 .md 파일이 아직 없습니다.</div>`; return;
   }
-  tabs.innerHTML = S.docs.map((d, i) => `<button class="${i === S.docIdx ? 'on' : ''}" data-act="docTab" data-i="${i}" title="${esc(d.path)}">${esc(d.name)}</button>`).join('');
+  tabs.innerHTML = S.docs.map((d, i) => `<button class="${i === S.docIdx ? 'on' : ''}${d.pin ? ' pin' : ''}" data-act="docTab" data-i="${i}" title="${esc(d.path)}${d.pin ? ' · 고정' : ''}">${d.pin ? icon('pin') : ''}${esc(d.name)}</button>`).join('');
   const d = S.docs[S.docIdx];
-  const sig = d.path + ':' + d.mtime;
+  const sig = d.path + ':' + d.mtime + (d.missing ? ':none' : '');
   $('mdMeta').textContent = d.path + (d.mtime ? ' · ' + hm(new Date(d.mtime * 1000).toISOString()) + ' 수정' : '');
   if (sig === S.docSig) return;
   S.docSig = sig;
+  if (d.missing) { // 오늘 TODO 파일이 아직 없음
+    S.docText = ''; body.classList.remove('hview');
+    body.innerHTML = `<div class="empty">오늘 TODO가 아직 없습니다.<br>입력창에 <b>/todo 내용</b>을 보내면 여기에 추가됩니다.</div>`;
+    if (S.mq.open) mdFind(false);
+    return;
+  }
   const fileUrl = '/file/' + d.path.split('/').map(encodeURIComponent).join('/');
   body.classList.toggle('hview', isHtml(d.path));
   if (isHtml(d.path)) { // 웹뷰: allow-scripts 만(같은 출처 아님 → AgentTalk 쿠키·API 못 씀). 복사용 원문은 따로 받음
@@ -793,6 +813,13 @@ function closeMdSearch() {
   S.mq = {open: false, q: '', idx: -1};
   $('mdSearch').value = ''; $('mdCount').textContent = ''; $('mdSearchBar').classList.add('hidden');
   mdUnmark();
+}
+// master 방에서 MD 뷰어를 열면 고정된 오늘 TODO 탭을 보여 준다(다른 방은 그대로)
+function showPinnedTodo() {
+  if (S.active !== '_master') return;
+  const i = S.docs.findIndex(d => d.pin);
+  if (i >= 0) { S.docIdx = i; renderDocs(); }
+  loadDocs(); // 열자마자 최신 내용
 }
 function openDoc(path) {
   if (!state.md.open) { state.md.open = true; syncPanels(); }
@@ -1010,8 +1037,9 @@ const skRecent = () => { try { return JSON.parse(localStorage.getItem(SKKEY) || 
 function skFiltered(q = $('skillQ').value.trim().toLowerCase()) {
   const rec = skRecent();
   const rank = n => { const i = rec.indexOf(n); return i < 0 ? 1e9 : i; };
+  const pre = n => !q ? 0 : n.toLowerCase() === q ? 0 : n.toLowerCase().startsWith(q) ? 1 : 2; // 이름이 검색어와 같거나 검색어로 시작하면 위로(/to → /todo)
   return (S.skills || []).filter(x => !q || (x.name + ' ' + x.desc).toLowerCase().includes(q))
-    .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+    .sort((a, b) => pre(a.name) - pre(b.name) || rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
 }
 function renderSkills() {
   const box = $('skillList');
@@ -1099,7 +1127,7 @@ document.addEventListener('click', e => {
   const a = el.dataset.act;
   if (el.tagName === 'A' && a === 'openDoc') e.preventDefault();
   ({
-    toggle: () => togglePanel(el.dataset.p),
+    toggle: () => { const opening = el.dataset.p === 'md' && !state.md.open; togglePanel(el.dataset.p); if (opening && state.md.open) showPinnedTodo(); },
     filter: () => { S.filter = el.dataset.f; document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b === el)); renderList(); },
     select: () => { setMv('chat'); selectRoom(el.dataset.k); },
     notifOn: () => notifOn(),
@@ -1243,7 +1271,7 @@ cp.addEventListener('drop', e => {
 
 // 폰(좁은 화면): 한 칸씩 보기. 칸을 옮길 때 history 에 쌓아 안드로이드 뒤로 버튼으로 돌아가게
 const isMob = () => matchMedia('(max-width:768px)').matches;
-function setMv(v) { if (!isMob() || document.body.dataset.mv === v) return; document.body.dataset.mv = v; history.pushState({mv: v}, ''); }
+function setMv(v) { if (!isMob() || document.body.dataset.mv === v) return; document.body.dataset.mv = v; history.pushState({mv: v}, ''); if (v === 'md') showPinnedTodo(); }
 function mvBack(to) { if (history.state && history.state.mv) history.back(); else document.body.dataset.mv = to; }
 window.addEventListener('popstate', e => { document.body.dataset.mv = (e.state && e.state.mv) || 'list'; });
 if (/[?&]t=/.test(location.search)) history.replaceState(null, '', location.pathname); // 토큰은 쿠키로 받았으니 주소창·기록에서 지움
