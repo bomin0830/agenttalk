@@ -183,6 +183,7 @@ a.lnk{color:inherit;text-decoration:underline}
 .markdown-body h2{font-size:1.12rem;margin:1.25rem 0 .5rem;color:#3d2831}.markdown-body h3{font-size:1rem;margin:1rem 0 .4rem;color:#4d3540}
 .markdown-body p{margin:0 0 .75rem}.markdown-body ul,.markdown-body ol{padding-left:1.25rem;margin:0 0 .75rem}.markdown-body li{margin-bottom:.25rem}
 .markdown-body li input[type=checkbox]{margin-right:6px;accent-color:var(--accent)}.markdown-body ul:has(input[type=checkbox]){list-style:none;padding-left:.4rem}
+.markdown-body li.done>.tk{text-decoration:line-through;opacity:.5}.markdown-body li input[type=checkbox]:not(:disabled){cursor:pointer}
 .markdown-body code{background:var(--bg-sub);color:var(--accent);padding:.15rem .35rem;border-radius:4px;font-size:.8rem;font-family:ui-monospace,Menlo,monospace}
 .markdown-body pre{background:#29182e;color:#fdf8f5;padding:.85rem;border-radius:8px;overflow-x:auto;margin:0 0 .85rem;font-size:.8rem}.markdown-body pre code{background:none;color:inherit;padding:0}
 .markdown-body blockquote{border-left:3px solid var(--accent);background:var(--bg-panel);padding:.5rem .75rem;border-radius:0 6px 6px 0;margin:0 0 .75rem;color:#5b434d}

@@ -277,6 +277,43 @@ def add_todo(text, key=""):
     return {"path": os.path.relpath(p, store.ROOT), "date": f"{t:%Y-%m-%d}"}
 
 
+TASK_RE = re.compile(r"^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s|$))")
+FENCE_RE = re.compile(r"^(?:\s*>)*\s{0,3}(```|~~~)")
+
+
+def task_lines(lines):
+    """md 안 체크박스 줄 번호(코드 블록 안 제외). 화면(app.js taskLines)과 같은 규칙으로 센다."""
+    out, fence = [], None
+    for i, ln in enumerate(lines):
+        f = FENCE_RE.match(ln)
+        if f:
+            fence = None if fence == f.group(1) else (fence or f.group(1))
+            continue
+        if not fence and TASK_RE.match(ln):
+            out.append(i)
+    return out
+
+
+def toggle_task(rel, idx, checked, line):
+    """MD 뷰어 체크박스: 허용 폴더(FILE_ROOTS) 안 .md 의 idx 번째 체크박스 줄만 [ ]↔[x]. 줄 내용이 화면과 다르면 ValueError(conflict)."""
+    p = os.path.realpath(os.path.join(store.ROOT, str(rel or "")))
+    if not p.endswith(".md") or not any(p.startswith(r + os.sep) for r in FILE_ROOTS) or not os.path.isfile(p):
+        raise LookupError("not_found")
+    if not isinstance(idx, int) or isinstance(idx, bool) or not isinstance(line, str):
+        raise ValueError("bad_request")
+    with TODO_LOCK:
+        with open(p, encoding="utf-8", newline="") as f:
+            lines = f.read().split("\n")
+        tl = task_lines(lines)
+        if idx < 0 or idx >= len(tl) or lines[tl[idx]].rstrip("\r") != line:
+            raise ValueError("conflict")
+        i = tl[idx]
+        lines[i] = TASK_RE.sub(lambda m: m.group(1) + ("x" if checked else " ") + m.group(3), lines[i], count=1)
+        with open(p, "w", encoding="utf-8", newline="") as f:
+            f.write("\n".join(lines))
+    return {"mtime": int(os.stat(p).st_mtime), "line": lines[i].rstrip("\r")}
+
+
 def room_docs(key):
     d = store.room_dir(key)
     seen, out = set(), []
@@ -639,6 +676,13 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True, "key": key, "requested": True})
         if path == "/api/todo":
             return self._json(200, dict(ok=True, **add_todo(body.get("text"), body.get("room"))))
+        if path == "/api/doc/toggle":
+            try:
+                return self._json(200, dict(ok=True, **toggle_task(body.get("path"), body.get("idx"), bool(body.get("checked")), body.get("line"))))
+            except LookupError:
+                return self._json(404, {"code": "not_found"})
+            except ValueError as e:
+                return self._json(409 if str(e) == "conflict" else 400, {"code": str(e)})
         m = re.match(r"^/api/jira/([^/]+)/transition$", path)
         if m:
             key, target, c = m.group(1), body.get("to"), jira_conf()

@@ -791,9 +791,57 @@ function renderDocs() {
       if (el.tagName === 'A' && (p.endsWith('.md') || (isHtml(p) && p.startsWith(S.cfg.roomsRel)))) { el.href = '#'; el.dataset.act = 'openDoc'; el.dataset.path = decodeURIComponent(p); }
       else el.setAttribute(attr, '/file/' + p);
     });
+    setupTasks(body, t, d);
     body.scrollTop = 0;
     if (S.mq.open) mdFind(false);
   }).catch(() => { body.innerHTML = `<div class="empty">문서를 열 수 없습니다: ${esc(d.path)}</div>`; });
+}
+// MD 체크박스: 누르면 md 의 [ ]↔[x] 저장(/api/doc/toggle). 줄 찾기는 server.py task_lines 와 같은 규칙(코드 블록 안 제외)
+const TASK_RE = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s|$))/, FENCE_RE = /^(?:\s*>)*\s{0,3}(```|~~~)/;
+function taskLines(lines) {
+  const out = []; let fence = null;
+  lines.forEach((ln, i) => {
+    const f = ln.match(FENCE_RE);
+    if (f) { fence = fence === f[1] ? null : (fence || f[1]); return; }
+    if (!fence && TASK_RE.test(ln)) out.push(i);
+  });
+  return out;
+}
+function markTask(li, on) { // 체크된 li 자신의 글만 취소선(중첩 목록 앞까지 .tk 로 감쌈)
+  let tk = li.querySelector(':scope > .tk');
+  if (!tk) {
+    tk = document.createElement('div'); tk.className = 'tk';
+    const own = []; for (const n of li.childNodes) { if (n.nodeName === 'UL' || n.nodeName === 'OL') break; own.push(n); }
+    li.insertBefore(tk, own[0] || null); tk.append(...own);
+  }
+  li.classList.toggle('done', on);
+}
+function setupTasks(body, text, d) {
+  const boxes = [...body.querySelectorAll('li input[type=checkbox]')];
+  boxes.forEach(b => { const li = b.closest('li'); if (li) markTask(li, b.checked); });
+  const lines = text.split('\n').map(l => l.replace(/\r$/, '')), tl = taskLines(lines);
+  if (boxes.length !== tl.length) return; // 줄과 맞출 수 없으면 읽기 전용(disabled 그대로)
+  boxes.forEach((b, i) => {
+    b.disabled = false;
+    b.addEventListener('change', async () => {
+      const on = b.checked, li = b.closest('li');
+      b.disabled = true;
+      try {
+        const r = await api('/api/doc/toggle', {path: d.path, idx: i, checked: on, line: lines[tl[i]]});
+        lines[tl[i]] = r.line; S.docText = lines.join('\n');
+        if (li) markTask(li, on);
+        if (d.mtime) { // 목록 새로고침 때 다시 그려 스크롤이 맨 위로 가지 않게
+          d.mtime = r.mtime; const raw = (S.docsRaw || []).find(x => x.path === d.path); if (raw) raw.mtime = r.mtime;
+          if (S.docSig.startsWith(d.path + ':')) S.docSig = d.path + ':' + r.mtime;
+        }
+        b.disabled = false;
+      } catch (e) {
+        b.checked = !on; b.disabled = false;
+        if (e.message === 'conflict') { toast('문서가 바뀌어 다시 불러옵니다.'); S.docSig = ''; renderDocs(); }
+        else toast('체크 저장 실패: ' + e.message);
+      }
+    });
+  });
 }
 // MD 뷰어 문서 검색: 방 대화 검색과 같은 모양. 본문 글자 조각을 <mark class="hl"> 로 감싸고 Enter=다음, Shift+Enter=이전
 function mdUnmark() {
