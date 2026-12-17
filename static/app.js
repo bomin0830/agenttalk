@@ -723,11 +723,31 @@ async function loadDocs(forcePath) {
   let j; try { j = await api(`/api/rooms/${enc(S.active)}/docs`); } catch (e) { return; }
   const cur = S.docs[S.docIdx] && S.docs[S.docIdx].path;
   if (forcePath) S.extra = forcePath;
-  S.docs = j.docs;
-  if (S.extra && !S.docs.some(d => d.path === S.extra)) S.docs.unshift({path: S.extra, name: S.extra.split('/').pop(), mtime: 0});
+  S.docsRaw = j.docs.slice();
+  if (S.extra && !S.docsRaw.some(d => d.path === S.extra)) S.docsRaw.unshift({path: S.extra, name: S.extra.split('/').pop(), mtime: 0});
+  S.docs = orderDocs(S.docsRaw);
   const want = forcePath || cur;
   const i = want ? S.docs.findIndex(d => d.path === want) : -1;
   S.docIdx = i >= 0 ? i : 0;
+  renderDocs();
+}
+// 문서 고정(방마다 localStorage). 고정 문서는 목록 맨 왼쪽(오늘 TODO 다음, 고정한 순서) + 가로 스크롤해도 왼쪽에 붙어 있음
+const DPKEY = 'agenttalk.mdPinsByRoom';
+let docPins = {};
+try { docPins = JSON.parse(localStorage.getItem(DPKEY) || '{}') || {}; } catch (e) { /* 저장값 깨짐: 기본값 */ }
+const roomPins = () => docPins[S.active] || [];
+function orderDocs(raw) { // 서버 고정(오늘 TODO) → 사용자 고정(고정한 순서) → 나머지(원래 순서)
+  const pins = roomPins(), by = new Map(raw.map(d => [d.path, d]));
+  const up = pins.filter(p => by.has(p)).map(p => Object.assign({}, by.get(p), {upin: true}));
+  return [...raw.filter(d => d.pin), ...up, ...raw.filter(d => !d.pin && !pins.includes(d.path))];
+}
+function toggleDocPin(path) {
+  const cur = S.docs[S.docIdx] && S.docs[S.docIdx].path, pins = roomPins();
+  docPins[S.active] = pins.includes(path) ? pins.filter(p => p !== path) : [...pins, path];
+  if (!docPins[S.active].length) delete docPins[S.active];
+  try { localStorage.setItem(DPKEY, JSON.stringify(docPins)); } catch (e) { /* 무시 */ }
+  S.docs = orderDocs(S.docsRaw || S.docs);
+  S.docIdx = Math.max(0, S.docs.findIndex(d => d.path === cur));
   renderDocs();
 }
 function renderDocs() {
@@ -736,7 +756,9 @@ function renderDocs() {
     tabs.innerHTML = ''; $('mdMeta').textContent = '문서 없음'; S.docText = ''; S.docSig = ''; body.classList.remove('hview');
     body.innerHTML = `<div class="empty">이 Task에서 생성된 .md 파일이 아직 없습니다.</div>`; return;
   }
-  tabs.innerHTML = S.docs.map((d, i) => `<button class="${i === S.docIdx ? 'on' : ''}${d.pin ? ' pin' : ''}" data-act="docTab" data-i="${i}" title="${esc(d.path)}${d.pin ? ' · 고정' : ''}">${d.pin ? icon('pin') : ''}${esc(d.name)}</button>`).join('');
+  const tab = (d, i) => `<button class="${i === S.docIdx ? 'on' : ''}${d.pin ? ' pin' : ''}${d.upin ? ' upin' : ''}" data-act="docTab" data-i="${i}" title="${esc(d.path)}${d.pin ? ' · 고정' : ''}">${d.pin ? icon('pin') : `<span class="dpin" data-act="docPin" data-path="${esc(d.path)}" title="${d.upin ? '고정 해제' : '맨 왼쪽에 고정'}">${icon('pin')}</span>`}<span class="dn">${esc(d.name)}</span></button>`;
+  const np = S.docs.filter(d => d.pin || d.upin).length;
+  tabs.innerHTML = (np ? `<div class="pins">${S.docs.slice(0, np).map(tab).join('')}</div>` : '') + S.docs.slice(np).map((d, i) => tab(d, i + np)).join('');
   const d = S.docs[S.docIdx];
   const sig = d.path + ':' + d.mtime + (d.missing ? ':none' : '');
   $('mdMeta').textContent = d.path + (d.mtime ? ' · ' + hm(new Date(d.mtime * 1000).toISOString()) + ' 수정' : '');
@@ -1163,6 +1185,7 @@ document.addEventListener('click', e => {
     reject: () => resolve(el.dataset.id, 'REJECTED'),
     openDoc: () => { setMv('md'); openDoc(el.dataset.path); },
     docTab: () => { S.docIdx = +el.dataset.i; renderDocs(); },
+    docPin: () => toggleDocPin(el.dataset.path),
     copyMd: () => S.docText ? navigator.clipboard.writeText(S.docText).then(() => toast('문서 원문을 복사했습니다.'), () => toast('복사하지 못했습니다.')) : toast('복사할 문서가 없습니다.'),
     rmImg: () => { S.pending.splice(+el.dataset.i, 1); renderImgs(); saveDraft(); },
     rmFile: () => { S.files.splice(+el.dataset.i, 1); renderImgs(); saveDraft(); },
