@@ -129,6 +129,8 @@ async function selectRoom(key) {
     S.jira.open = false;
     CZ.seen = null; CZ.q = []; CZ.anim.clear();
     S.active = key; loadDraft(key);
+    state.md.open = key in mdByRoom ? mdByRoom[key] : mdDefault; // MD 칸 열림·닫힘은 방마다 따로
+    syncPanels();
   }
   if (!state.chat.open) { state.chat.open = true; syncPanels(); }
   renderList();
@@ -804,7 +806,7 @@ function mdStep(d) {
   S.mq.idx = (S.mq.idx + d + n) % n; mdShowHit(true);
 }
 function openMdSearch() {
-  if (!state.md.open) { state.md.open = true; syncPanels(); }
+  if (!state.md.open) { state.md.open = true; syncPanels(); saveMdOpen(); }
   S.mq.open = true; $('mdSearchBar').classList.remove('hidden');
   const i = $('mdSearch'); i.focus(); i.select();
 }
@@ -822,7 +824,7 @@ function showPinnedTodo() {
   loadDocs(); // 열자마자 최신 내용
 }
 function openDoc(path) {
-  if (!state.md.open) { state.md.open = true; syncPanels(); }
+  if (!state.md.open) { state.md.open = true; syncPanels(); saveMdOpen(); }
   const i = S.docs.findIndex(d => d.path === path);
   if (i >= 0) { S.docIdx = i; renderDocs(); } else loadDocs(path);
 }
@@ -867,11 +869,16 @@ async function confirmLeave() {
 const state = {
   rooms: {open: true, width: 310, min: 220, max: 560, el: 'roomsPanel'},
   chat: {open: true, width: null, min: 300, max: 1400, el: 'chatPanel'},
-  md: {open: true, width: 360, min: 240, max: 640, el: 'mdPanel'},
+  md: {open: true, width: 360, min: 240, max: Infinity, el: 'mdPanel'}, // 최대 폭 고정 없음(끌 때 창 폭까지만)
 };
 // 채팅 목록·MD 뷰어 폭(채팅방은 남는 폭)을 localStorage 에 저장해 새로고침해도 유지
 const WKEY = 'agenttalk.panelWidths';
 try { const w = JSON.parse(localStorage.getItem(WKEY) || '{}'); for (const k of ['rooms', 'md']) if (+w[k]) state[k].width = Math.max(state[k].min, Math.min(state[k].max, +w[k])); } catch (e) { /* 저장값 깨짐: 기본값 */ }
+// MD 칸 열림·닫힘은 방(key)마다 저장. 저장값이 없는 방은 mdDefault(열림, 태블릿 폭은 닫힘)
+const MKEY = 'agenttalk.mdOpenByRoom';
+let mdByRoom = {}, mdDefault = true;
+try { mdByRoom = JSON.parse(localStorage.getItem(MKEY) || '{}') || {}; } catch (e) { /* 저장값 깨짐: 기본값 */ }
+const saveMdOpen = () => { if (!S.active) return; mdByRoom[S.active] = state.md.open; try { localStorage.setItem(MKEY, JSON.stringify(mdByRoom)); } catch (e) { /* 무시 */ } };
 const saveWidths = () => { try { localStorage.setItem(WKEY, JSON.stringify({rooms: state.rooms.width, md: state.md.width})); } catch (e) { /* 무시 */ } };
 // 창이 좁아 저장 폭이 화면을 넘으면 보여 줄 폭만 줄인다(저장값은 그대로 → 창을 다시 키우면 복원). MD 뷰어부터 최소 폭까지 줄임
 function fitWidths() {
@@ -887,6 +894,7 @@ function togglePanel(k) {
   const t = state[k];
   if (t.open && Object.values(state).filter(p => p.open).length <= 1) return toast('최소 1개의 작업 창은 열려 있어야 합니다.');
   t.open = !t.open; syncPanels();
+  if (k === 'md') saveMdOpen();
 }
 function syncPanels() {
   const fit = fitWidths();
@@ -915,7 +923,9 @@ function initResizers() {
     const k = Object.keys(state).find(x => state[x].el === rz.dataset.target), c = state[k];
     const x0 = e.clientX, w0 = el.getBoundingClientRect().width;
     rz.classList.add('resizing'); document.body.classList.add('is-resizing');
-    const mv = ev => { const d = ev.clientX - x0; c.width = Math.max(c.min, Math.min(c.max, edge === 'right' ? w0 + d : w0 - d)); el.style.width = c.width + 'px'; };
+    // MD 뷰어는 상한 대신 그 순간 창 폭에서 방 목록·채팅 최소 폭을 뺀 만큼까지만(fitWidths 와 같은 계산)
+    const lim = k === 'md' ? Math.max(c.min, window.innerWidth - (state.rooms.open ? $('roomsPanel').getBoundingClientRect().width : 0) - (state.chat.open ? state.chat.min : 0) - 10) : c.max;
+    const mv = ev => { const d = ev.clientX - x0; c.width = Math.max(c.min, Math.min(c.max, lim, edge === 'right' ? w0 + d : w0 - d)); el.style.width = c.width + 'px'; };
     const up = () => { rz.classList.remove('resizing'); document.body.classList.remove('is-resizing'); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); saveWidths(); };
     document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
   }));
@@ -1276,7 +1286,7 @@ function mvBack(to) { if (history.state && history.state.mv) history.back(); els
 window.addEventListener('popstate', e => { document.body.dataset.mv = (e.state && e.state.mv) || 'list'; });
 if (/[?&]t=/.test(location.search)) history.replaceState(null, '', location.pathname); // 토큰은 쿠키로 받았으니 주소창·기록에서 지움
 
-if (!isMob() && innerWidth < 1100) state.md.open = false; // 태블릿 폭: 처음엔 목록+채팅 두 칸(문서는 오른쪽 도크·문서 링크로 열림)
+if (!isMob() && innerWidth < 1100) state.md.open = mdDefault = false; // 태블릿 폭: 처음엔 목록+채팅 두 칸(문서는 오른쪽 도크·문서 링크로 열림)
 initResizers(); syncPanels(); renderChat(false); renderDocs(); renderNotifBtn();
 { const k = (location.hash.match(/^#room=(.+)$/) || [])[1]; if (k) { history.replaceState(null, '', location.pathname); setMv('chat'); selectRoom(decodeURIComponent(k)); } } // 알림을 눌러 새 창으로 열림
 window.addEventListener('resize', syncPanels);
