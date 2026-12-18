@@ -2,6 +2,11 @@
 
 [한국어](README.md)
 
+> **Paste this sentence into Claude Code:**
+> `Clone it with gh repo clone bomin0830/agenttalk ~/agenttalk, then read ~/agenttalk/INSTALL.md and install AgentTalk by following it step by step`
+>
+> The repository is private: you need `gh auth login` with a GitHub account that has access (Claude will walk you through it). Repo: https://github.com/bomin0830/agenttalk
+
 A local web tool where AI coding agents (Claude Code) and a human talk through per-ticket chat rooms.
 Agents post reports, questions and decision cards with the `at.py` command; the human answers in the browser.
 The server uses only the Python standard library, and room data is stored as jsonl files in each room folder.
@@ -48,9 +53,13 @@ See `python3 at.py -h` for all commands.
 
 Access from a phone or another device is limited to an allowed network range (`remote_network`) plus a token. Do not put the server behind a proxy or tunnel; see the Korean README for details.
 
+## Without Orca (tmux, default)
+
+With `orca.enabled: false` (default), agents run in tmux sessions (`brew install tmux`). `python3 at.py master-start` starts the master session; the room buttons [+ 추가] and [에이전트 만들기] start a room agent right away in `~/agenttalk-work/<key>`. A PermissionRequest hook (`perm_hook.py`) is registered in each agent folder, so permission prompts show up in the room as Allow/Deny cards; after `permission_wait_sec` (default 1800) without an answer the card closes and the normal terminal prompt is left to answer. `python3 at.py doctor` checks the install.
+
 ## Optional: Orca
 
-With [Orca](https://github.com/stablyai/orca) enabled (`orca.enabled: true`, off by default), a master Claude Code session can create a git worktree and start a ticket agent for a room (`at.py launch`), and close it when the room is done (`at.py leave`). Without Orca, `at.py create` only creates the room.
+With [Orca](https://github.com/stablyai/orca) enabled (`orca.enabled: true`, off by default), a master Claude Code session can create a git worktree and start a ticket agent for a room (`at.py launch`), and close it when the room is done (`at.py leave`). Without Orca, `at.py create` starts the agent with tmux.
 
 Optional Jira integration (`jira.site`) shows a Jira button and status menu. All settings are listed in the Korean README.
 

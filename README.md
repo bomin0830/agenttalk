@@ -2,6 +2,11 @@
 
 [English](README.en.md)
 
+> **Claude Code에 이 문장을 붙여 넣으세요:**
+> `gh repo clone bomin0830/agenttalk ~/agenttalk 로 받은 뒤 ~/agenttalk/INSTALL.md 를 읽고 그 순서대로 AgentTalk를 설치해 줘`
+>
+> 비공개 레포라 레포에 초대된 GitHub 계정으로 `gh auth login`이 필요합니다(안 돼 있으면 Claude가 안내합니다). 레포: https://github.com/bomin0830/agenttalk
+
 AI 코딩 에이전트(Claude Code)와 사람이 티켓 단위 대화방으로 주고받는 로컬 웹 도구.
 티켓 1개 = 방 1개. 에이전트는 `at.py`로 보고·질문·결정 카드를 올리고, 사람은 브라우저에서 답한다.
 Python 표준 라이브러리만 쓰고, 데이터는 방 폴더의 jsonl 파일에 쌓인다.
@@ -17,6 +22,19 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 ```
 
 포트만 바꾸려면 `AGENTTALK_PORT=4950 ./start.sh`. 앞에서 띄우려면 `python3 server.py`.
+
+설치 점검: `python3 at.py doctor`(Python·tmux·claude·서버·설정·master 감시를 ✅/❌와 해결 방법으로 보여 준다).
+
+## Orca 없이 쓰기 (tmux, 기본)
+
+`orca.enabled: false`(기본)이면 에이전트를 tmux 세션으로 띄운다. 필요한 것: tmux(`brew install tmux`), Claude Code.
+
+- master(총괄 비서): `python3 at.py master-start` → tmux 세션 `agenttalk-master`가 `fixed_rooms._master.worktree` 폴더에서 claude를 띄우고, 그 폴더 `CLAUDE.md`에 `rules/master.md`를 연결한다. 화면 master 방의 [감시 켜기]도 같은 일을 한다(떠 있으면 감시 켜라는 글을 보냄).
+- 담당 에이전트: 화면 [+ 추가](티켓 키 없이 제목만 써도 됨)나 방의 [에이전트 만들기]를 누르면 `workspaces_dir`(기본 `~/agenttalk-work`)`/<키>` 폴더에 규칙(`CLAUDE.local.md`)과 hook을 두고 tmux 세션 `agenttalk-<키>`로 바로 띄운다.
+- 「답장 입력중」 X는 그 세션에 Ctrl-C를 보내 멈추고, [채팅방 나가기]는 세션을 닫는다(작업 폴더는 남김).
+- 권한 창: 에이전트 폴더의 `.claude/settings.local.json`에 PermissionRequest hook(`perm_hook.py`)이 자동 등록된다. 에이전트가 허락을 구하면 방에 [허용]/[거절] 카드가 올라오고, 누른 답이 Claude Code로 돌아간다. `permission_wait_sec`(기본 1800초) 동안 답이 없으면 카드를 닫고 터미널의 기본 권한 창에 맡긴다(거절하지 않음). 터미널 창은 hook과 동시에 떠 있으므로 `tmux attach -t agenttalk-<키>`로 직접 답해도 된다.
+- 세션 보기: `tmux attach -t agenttalk-<키>`, 나오기 `Ctrl-b d`.
+- 서버가 처음 뜰 때(방이 비어 있으면) master 방 환영 글과 예시 방(`EXAMPLE-1`)을 만든다.
 
 - 포트·PID 충돌 주의: 한 컴퓨터에 AgentTalk를 둘 이상 설치하면 포트를 서로 다르게 둔다. PID 파일은 설치 폴더의 `state/agenttalk-<포트>.pid`라 `stop.sh`는 자기 설치가 띄운 서버만 끈다.
 
@@ -49,7 +67,7 @@ master는 티켓 에이전트가 없는 방의 글에 답하고, 티켓 에이�
 3. 화면 [+ 추가]·[에이전트 생성 요청]이 오면 watch에 `[에이전트 생성 요청] <키> …`가 나온다. master가 규칙 파일을 확인한 뒤 `python3 at.py launch --room <키>`로 티켓 에이전트를 띄운다. launch는 `<workspaces_dir>/<키>`에 Orca 워크트리를 만들고 `CLAUDE.local.md`(규칙 원본 경로)와 hook을 넣은 뒤 Claude Code를 실행한다.
 4. 방을 끝내면 `python3 at.py leave --room <키>`(화면 [채팅방 나가기]와 같음).
 
-Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`는 방만 만들고 에이전트는 띄우지 않는다.
+Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`·`launch`는 tmux로 에이전트를 띄운다(위 「Orca 없이 쓰기」).
 
 터미널 대화를 방에 남기려면 Claude Code Stop hook에 `python3 <이 폴더>/hook_chatlog.py`를 건다.
 
@@ -80,7 +98,8 @@ Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`는 방만 만들�
 | `jira.jql`, `jira.auto_rooms` | 진행 중 내 티켓, false | true면 Orca Jira 연결로 5분마다 방 자동 개설 |
 | `orca.enabled` | false | Orca CLI로 에이전트 생성(`at.py launch`)·종료(`leave`)·중단·레포 목록 |
 | `orca.base_branch`, `agent_prompt_prefix`, `agent_plugins` | `main`, 없음, 없음 | 에이전트 워크트리 기준 브랜치, 첫 프롬프트 앞말, 켤 Claude Code 플러그인 |
-| `workspaces_dir` | 없음 | 티켓 에이전트 워크트리 폴더(`<폴더>/<키>`). Orca가 실제로 워크트리를 만드는 위치와 같아야 한다. Orca 기능·hook에 필요 |
+| `workspaces_dir` | Orca: 없음 / tmux: `~/agenttalk-work` | 티켓 에이전트 작업 폴더(`<폴더>/<키>`). Orca를 쓰면 Orca가 실제로 워크트리를 만드는 위치와 같아야 한다 |
+| `permission_wait_sec` | 1800 | (tmux) 권한 카드 답을 기다리는 시간(초). 지나면 터미널 기본 권한 창에 맡긴다 |
 | `agent_rules_file`, `master_rules_file` | 이 폴더의 `rules/ticket-agent-rules.md`, `rules/master.md` | 에이전트가 매번 읽을 규칙 파일 |
 | `orca_profile_db`, `hook_skip_prefixes` | Orca 기본 위치, `[]` | hook이 자동 실행 프롬프트를 거르는 데 씀 |
 
