@@ -5,7 +5,7 @@
 > **Claude Code에 이 문장을 붙여 넣으세요:**
 > `gh repo clone bomin0830/agenttalk ~/agenttalk 로 받은 뒤 ~/agenttalk/INSTALL.md 를 읽고 그 순서대로 AgentTalk를 설치해 줘`
 >
-> 비공개 레포라 레포에 초대된 GitHub 계정으로 `gh auth login`이 필요합니다(안 돼 있으면 Claude가 안내합니다). 레포: https://github.com/bomin0830/agenttalk
+> Homebrew·gh가 없으면 먼저 설치하고 `gh auth login`(레포에 초대된 GitHub 계정)을 마친 뒤에 붙여 넣으세요. 레포: https://github.com/bomin0830/agenttalk
 
 AI 코딩 에이전트(Claude Code)와 사람이 티켓 단위 대화방으로 주고받는 로컬 웹 도구.
 티켓 1개 = 방 1개. 에이전트는 `at.py`로 보고·질문·결정 카드를 올리고, 사람은 브라우저에서 답한다.
@@ -33,11 +33,13 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 - 담당 에이전트: 화면 [+ 추가](티켓 키 없이 제목만 써도 됨)나 방의 [에이전트 만들기]를 누르면 `workspaces_dir`(기본 `~/agenttalk-work`)`/<키>` 폴더에 규칙(`CLAUDE.local.md`)과 hook을 두고 tmux 세션 `agenttalk-<키>`로 바로 띄운다.
 - 「답장 입력중」 X는 그 세션에 Ctrl-C를 보내 멈추고, [채팅방 나가기]는 세션을 닫는다(작업 폴더는 남김).
 - 권한 창: 에이전트 폴더의 `.claude/settings.local.json`에 PermissionRequest hook(`perm_hook.py`)이 자동 등록된다. 에이전트가 허락을 구하면 방에 [허용]/[거절] 카드가 올라오고, 누른 답이 Claude Code로 돌아간다.
-  - 터미널의 기본 권한 창은 hook을 기다리지 않고 동시에 뜬다(claude 2.1.352에서 확인). 먼저 답한 쪽이 적용되며, `tmux attach -t agenttalk-<키>`로 터미널에서 먼저 답하면 카드는 「터미널 권한 창에서 먼저 답함」으로 닫힌다.
+  - 터미널의 기본 권한 창은 hook을 기다리지 않고 동시에 뜬다(claude 2.1.352에서 확인). 먼저 답한 쪽이 적용되며, `tmux -L agenttalk attach -t agenttalk-<키>`로 터미널에서 먼저 답하면 카드는 「터미널 권한 창에서 먼저 답함」으로 닫힌다.
   - `permission_wait_sec`(기본 1800초) 동안 카드에 답이 없으면 카드만 닫는다(거절하지 않음). 터미널 권한 창은 그대로 떠 있어 거기서 답해야 이어진다.
   - Claude Code 기본 권한 모드가 `bypassPermissions`면 허락을 묻지 않으므로 카드가 뜨지 않는다. 카드를 쓰려면 기본 권한 모드로 둔다(`at.py doctor`가 ⚠️로 알려 준다).
+  - 미리 허용(카드 없이 바로): 이 설치 `at.py`의 방 글·감시 명령(post·watch·typing·doctor·rooms·request-agent·rule-request·`--help`, 절대 경로로 부를 때만)과 규칙 파일 두 개·그 방 폴더·작업 폴더 읽기. 파일 쓰기와 그 밖의 명령은 카드로 묻는다. 에이전트가 부른 `at.py post`는 `--from user`·`--from system`을 못 쓰고, `--file`·`--image`는 작업 폴더·방 폴더·임시 폴더 안 파일만 붙인다.
+  - 카드의 비밀값(토큰·암호 등) 가리기는 최선 노력이다. 모든 형식을 가리지는 못한다.
 - 신뢰 화면: claude가 처음 여는 폴더에서 묻는 「이 폴더를 믿나요?」는 AgentTalk가 만든 작업 폴더(표시 파일 `.agenttalk-workspace`가 있고 화면의 경로가 그 폴더와 같을 때)에서만 자동으로 「Yes」를 고른다.
-- 세션 보기: `tmux attach -t agenttalk-<키>`, 나오기 `Ctrl-b d`.
+- 세션 보기: `tmux -L agenttalk attach -t agenttalk-<키>`, 나오기 `Ctrl-b d`. 세션은 AgentTalk 전용 tmux 서버(`-L agenttalk`, `~/.tmux.conf` 안 읽음)에 뜬다. 소켓 이름은 config `tmux_socket`으로 바꾼다(한 컴퓨터에 설치가 둘 이상일 때).
 - 서버가 처음 뜰 때(방이 비어 있으면) master 방 환영 글과 예시 방(`EXAMPLE-1`)을 만든다.
 
 - 포트·PID 충돌 주의: 한 컴퓨터에 AgentTalk를 둘 이상 설치하면 포트를 서로 다르게 둔다. PID 파일은 설치 폴더의 `state/agenttalk-<포트>.pid`라 `stop.sh`는 자기 설치가 띄운 서버만 끈다.
@@ -103,6 +105,7 @@ Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`·`launch`는 tmux
 | `orca.enabled` | false | Orca CLI로 에이전트 생성(`at.py launch`)·종료(`leave`)·중단·레포 목록 |
 | `orca.base_branch`, `agent_prompt_prefix`, `agent_plugins` | `main`, 없음, 없음 | 에이전트 워크트리 기준 브랜치, 첫 프롬프트 앞말, 켤 Claude Code 플러그인 |
 | `workspaces_dir` | Orca: 없음 / tmux: `~/agenttalk-work` | 티켓 에이전트 작업 폴더(`<폴더>/<키>`). Orca를 쓰면 Orca가 실제로 워크트리를 만드는 위치와 같아야 한다 |
+| `tmux_socket` | `agenttalk` | (tmux) AgentTalk 전용 tmux 서버 이름(`tmux -L <이름>`). 설치가 둘 이상이면 서로 다르게 |
 | `permission_wait_sec` | 1800 | (tmux) 권한 카드 답을 기다리는 시간(초). 지나면 카드만 닫고 터미널 권한 창에 맡긴다 |
 | `agent_rules_file`, `master_rules_file` | 이 폴더의 `rules/ticket-agent-rules.md`, `rules/master.md` | 에이전트가 매번 읽을 규칙 파일 |
 | `orca_profile_db`, `hook_skip_prefixes` | Orca 기본 위치, `[]` | hook이 자동 실행 프롬프트를 거르는 데 씀 |

@@ -5,7 +5,7 @@
 > **Paste this sentence into Claude Code:**
 > `Clone it with gh repo clone bomin0830/agenttalk ~/agenttalk, then read ~/agenttalk/INSTALL.md and install AgentTalk by following it step by step`
 >
-> The repository is private: you need `gh auth login` with a GitHub account that has access (Claude will walk you through it). Repo: https://github.com/bomin0830/agenttalk
+> If Homebrew or gh is missing, install them first and finish `gh auth login` (with a GitHub account that has access to this private repo) before pasting. Repo: https://github.com/bomin0830/agenttalk
 
 A local web tool where AI coding agents (Claude Code) and a human talk through per-ticket chat rooms.
 Agents post reports, questions and decision cards with the `at.py` command; the human answers in the browser.
@@ -55,7 +55,7 @@ Access from a phone or another device is limited to an allowed network range (`r
 
 ## Without Orca (tmux, default)
 
-With `orca.enabled: false` (default), agents run in tmux sessions (`brew install tmux`). `python3 at.py master-start` starts the master session; the room buttons [+ 추가] and [에이전트 만들기] start a room agent right away in `~/agenttalk-work/<key>`. A PermissionRequest hook (`perm_hook.py`) is registered in each agent folder, so permission prompts show up in the room as Allow/Deny cards. The normal terminal prompt appears at the same time (whichever answers first wins); after `permission_wait_sec` (default 1800) without an answer only the card closes. If Claude Code's default permission mode is `bypassPermissions`, no prompts (and no cards) appear. Permission cards are not a security boundary: other programs running as the same user can forge an answer in the room files. `python3 at.py doctor` checks the install.
+With `orca.enabled: false` (default), agents run in tmux sessions (`brew install tmux`). `python3 at.py master-start` starts the master session; the room buttons [+ 추가] and [에이전트 만들기] start a room agent right away in `~/agenttalk-work/<key>`. A PermissionRequest hook (`perm_hook.py`) is registered in each agent folder, so permission prompts show up in the room as Allow/Deny cards. The normal terminal prompt appears at the same time (whichever answers first wins); after `permission_wait_sec` (default 1800) without an answer only the card closes. If Claude Code's default permission mode is `bypassPermissions`, no prompts (and no cards) appear. Agents' sessions run on a dedicated tmux server (`tmux -L agenttalk attach -t agenttalk-<key>`; set `tmux_socket` to change it). Pre-allowed without a card: this install's `at.py` room commands (post/watch/typing/doctor/rooms/…, absolute path only) and reading the two rule files, the room folder and the work folder; file writes and other commands ask via a card. Secret masking on cards is best effort. Permission cards are not a security boundary: other programs running as the same user can forge an answer in the room files. `python3 at.py doctor` checks the install.
 
 ## Optional: Orca
 
