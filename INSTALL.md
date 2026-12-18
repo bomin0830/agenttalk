@@ -46,7 +46,7 @@
 
 ## 4. master 폴더에 규칙 연결
 
-`python3 ~/agenttalk/at.py master-start`(6단계)가 `~/agenttalk-work/master/CLAUDE.md`에 master 규칙 파일(`~/agenttalk/rules/master.md`) 경로와 「매번 Read로 읽기」 안내를 넣고, 권한 창을 방으로 보내는 hook(`.claude/settings.local.json`)을 등록한다. 이 hook 설정에는 미리 허용 목록도 들어간다: 이 설치 `at.py`의 방 글·감시 명령(post·watch·typing·doctor·rooms·request-agent·rule-request, 절대 경로로 부를 때만)과 규칙 파일·방 폴더·작업 폴더 읽기는 묻지 않고 하고, 파일 쓰기와 그 밖의 명령은 브라우저 방에 [허용]/[거절] 카드로 묻는다. 따로 할 일은 없다. 6단계 뒤 `~/agenttalk-work/master/CLAUDE.md`에 `…/rules/master.md` 경로가 적혀 있는지만 확인한다.
+`python3 ~/agenttalk/at.py master-start`(6단계)가 `~/agenttalk-work/master/CLAUDE.md`에 master 규칙 파일(`~/agenttalk/rules/master.md`) 경로와 「매번 Read로 읽기」 안내를 넣고, 권한 창을 방으로 보내는 hook(`.claude/settings.local.json`)을 등록한다. 이 hook 설정에는 미리 허용 목록도 들어간다: 이 설치 `at.py`의 방 글·감시 명령(post·watch·typing·doctor·rooms·request-agent·rule-request, 절대 경로로 부를 때만)과 규칙 파일·방 폴더·작업 폴더 읽기, 담당 에이전트의 그 방 `task-plan.md` 고치기는 묻지 않고 하고, 그 밖의 파일 쓰기와 명령은 브라우저 방에 [허용]/[거절] 카드로 묻는다. 따로 할 일은 없다. 6단계 뒤 `~/agenttalk-work/master/CLAUDE.md`에 `…/rules/master.md` 경로가 적혀 있는지만 확인한다.
 
 ## 5. 서버 켜고 브라우저 열기
 

@@ -36,7 +36,9 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
   - 터미널의 기본 권한 창은 hook을 기다리지 않고 동시에 뜬다(claude 2.1.352에서 확인). 먼저 답한 쪽이 적용되며, `tmux -L agenttalk attach -t agenttalk-<키>`로 터미널에서 먼저 답하면 카드는 「터미널 권한 창에서 먼저 답함」으로 닫힌다.
   - `permission_wait_sec`(기본 1800초) 동안 카드에 답이 없으면 카드만 닫는다(거절하지 않음). 터미널 권한 창은 그대로 떠 있어 거기서 답해야 이어진다.
   - Claude Code 기본 권한 모드가 `bypassPermissions`면 허락을 묻지 않으므로 카드가 뜨지 않는다. 카드를 쓰려면 기본 권한 모드로 둔다(`at.py doctor`가 ⚠️로 알려 준다).
-  - 미리 허용(카드 없이 바로): 이 설치 `at.py`의 방 글·감시 명령(post·watch·typing·doctor·rooms·request-agent·rule-request·`--help`, 절대 경로로 부를 때만)과 규칙 파일 두 개·그 방 폴더·작업 폴더 읽기. 파일 쓰기와 그 밖의 명령은 카드로 묻는다. 에이전트가 부른 `at.py post`는 `--from user`·`--from system`을 못 쓰고, `--file`·`--image`는 작업 폴더·방 폴더·임시 폴더 안 파일만 붙인다.
+  - 미리 허용(카드 없이 바로): 이 설치 `at.py`의 방 글·감시 명령(post·watch·typing·doctor·rooms·request-agent·rule-request·`--help`, 절대 경로로 부를 때만), 규칙 파일 두 개·그 방 폴더·작업 폴더 읽기, 그 방 폴더의 `task-plan.md` 고치기(담당 에이전트만). 그 밖의 파일 쓰기와 명령은 카드로 묻는다.
+  - `at.py post`의 `--from user`·`--from system`은 사람이 터미널에서 직접 칠 때(TTY)만 된다. 터미널이 아닌 곳(에이전트·스크립트)에서 부른 `--file`·`--image`는 부른 쪽 자기 방의 방 폴더와 작업 폴더(master는 master 폴더) 안 파일만 붙는다. 다른 곳의 파일은 작업 폴더로 복사한 뒤 붙인다(Orca 모드는 첨부 제한 없음).
+  - 감시가 꺼진 채 글이 오면(예: 터미널 권한 창에서 Esc) 서버가 에이전트 창이 입력창에서 쉬고 있을 때만 「[AgentTalk 감시 켜기]」 한 줄을 보낸다. 같은 감시는 한 번에 하나만 돈다(두 번째는 「이미 켜져 있음」으로 바로 끝남).
   - 카드의 비밀값(토큰·암호 등) 가리기는 최선 노력이다. 모든 형식을 가리지는 못한다.
 - 신뢰 화면: claude가 처음 여는 폴더에서 묻는 「이 폴더를 믿나요?」는 AgentTalk가 만든 작업 폴더(표시 파일 `.agenttalk-workspace`가 있고 화면의 경로가 그 폴더와 같을 때)에서만 자동으로 「Yes」를 고른다.
 - 세션 보기: `tmux -L agenttalk attach -t agenttalk-<키>`, 나오기 `Ctrl-b d`. 세션은 AgentTalk 전용 tmux 서버(`-L agenttalk`, `~/.tmux.conf` 안 읽음)에 뜬다. 소켓 이름은 config `tmux_socket`으로 바꾼다(한 컴퓨터에 설치가 둘 이상일 때).
