@@ -12,7 +12,7 @@
 - 출력: 허용/거절이면 hookSpecificOutput JSON, 그 밖(시간 초과·터미널에서 답함·오류)은 출력 없이 exit 0.
 - SIGTERM·SIGHUP·SIGINT 를 받으면 카드를 닫고 끝낸다. 오류가 나면 방에 「터미널에 권한 창이 떠 있어요」를 남긴다.
 """
-import json, os, re, signal, sys, time, traceback
+import json, os, re, shlex, signal, sys, time, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -23,24 +23,26 @@ ERR = os.path.join(HERE, "hook-error.log")
 
 
 # 방(파일)에 남기기 전에 가릴 비밀값: Authorization 헤더·Bearer 토큰·sk-/ghp_ 류 키·token=/password= 류 값
+# 값 부분은 공백·따옴표·명령 구분자(; | & < > ( ))에서 멈춘다 — 뒤에 이어진 실제 명령은 남긴다
+V = r"[^\s'\"&;|<>()]"
 SECRET_RES = [
-    (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?[^\s'\"]+"), r"\1***"),
+    (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?" + V + "+"), r"\1***"),
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{6,}"), r"\1 ***"),
     (re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{6,}"), "***"),
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr|github_pat|xox[abposr]|glpat|AKIA)[A-Za-z0-9_\-]{6,}"), "***"),
-    (re.compile(r"(?i)\b([\w\-]*(?:token|secret|passw(?:or)?d|pwd|api[_\-]?key|access[_\-]?key)[\w\-]*\s*[=:]\s*)(['\"]?)[^\s'\"&]+"), r"\1\2***"),
+    (re.compile(r"(?i)\b([\w\-]*(?:token|secret|passw(?:or)?d|pwd|api[_\-]?key|access[_\-]?key)[\w\-]*\s*[=:]\s*)(['\"]?)" + V + "+"), r"\1\2***"),
     # 따옴표 JSON 키: "password": "x", "api_key": "x"
     (re.compile(r'(?i)("[\w\-]*(?:passw(?:or)?d|pwd|secret|token|api[_\-]?key|access[_\-]?key)[\w\-]*"\s*:\s*")[^"]*'), r"\1***"),
     # --password x, --token=x 등
-    (re.compile(r"(?i)(--(?:password|passwd|api-key|apikey|token|secret)[= ])(['\"]?)[^\s'\"]+"), r"\1\2***"),
+    (re.compile(r"(?i)(--(?:password|passwd|api-key|apikey|token|secret)[= ])(['\"]?)" + V + "+"), r"\1\2***"),
     # 접미사 환경변수: DB_PASS=x, MYSQL_PWD=x
-    (re.compile(r"\b([A-Z0-9_]*_(?:PASS|PWD|PASSWORD)\s*=\s*)(['\"]?)[^\s'\"]+"), r"\1\2***"),
+    (re.compile(r"\b([A-Z0-9_]*_(?:PASS|PWD|PASSWORD)\s*=\s*)(['\"]?)" + V + "+"), r"\1\2***"),
     # mysql -pPASS (붙여 쓴 암호)
-    (re.compile(r"(?i)(\b(?:mysql\w*|mariadb\w*)\b[^\n|;&]*?\s-p)(?=[^\s-])[^\s'\"]+"), r"\1***"),
+    (re.compile(r"(?i)(\b(?:mysql\w*|mariadb\w*)\b[^\n|;&]*?\s-p)(?=[^\s-])" + V + "+"), r"\1***"),
     # curl -u user:pass
-    (re.compile(r"((?:^|\s)(?:-u|--user)\s*['\"]?[^\s:'\"]+:)[^\s'\"]+"), r"\1***"),
+    (re.compile(r"((?:^|\s)(?:-u|--user)\s*['\"]?" + V + r"+?:)" + V + "+"), r"\1***"),
     # URL 안 user:pass@
-    (re.compile(r"(://[^\s/:@]+:)[^\s/@]+@"), r"\1***@"),
+    (re.compile(r"(://[^\s/:@;|&<>()'\"]+:)[^\s/@;|&<>()'\"]+@"), r"\1***@"),
     # JWT
     (re.compile(r"\beyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*"), "***"),
 ]
@@ -69,19 +71,45 @@ def _cut(v, n):
     return v if len(v) <= n else v[:n] + f"… ({len(v) - n}자 생략)"
 
 
-# 조심할 명령 표지(제목 앞에 붙임). 위에서부터 처음 맞는 것 하나
+# 조심할 명령 표지(제목 앞에 붙임). 위에서부터 처음 맞는 것 하나. 모든 경우를 잡지는 못한다(최선 노력)
+B = r"(?:^|[\s;&|(`{])"  # 명령 시작 자리
 DANGER = [
-    (re.compile(r"(?:^|[\s;&|(])(?:rm|rmdir|unlink|shred|trash)\s|\bfind\b.*\s-delete\b|\bgit\s+(?:clean|reset\s+--hard)"), "⚠ 지우기"),
-    (re.compile(r"(?:^|[\s;&|(])sudo\s"), "⚠ 관리자 권한"),
-    (re.compile(r"\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python3?|node)\b"), "⚠ 받은 내용 실행"),
-    (re.compile(r"\bgit\s+push\b"), "⚠ 인터넷에 올리기"),
-    (re.compile(r"(?:^|[\s;&|(])(?:chmod|chown)\s"), "⚠ 권한 바꾸기"),
-    (re.compile(r"(?<![0-9&>])>{1,2}(?!&)\s*(?!/dev/null)[^\s>&]"), "⚠ 파일 덮어쓰기"),
+    (re.compile(r"\bCLAUDECODE=|\bCLAUDE_CODE_ENTRYPOINT=|\benv\b[^;&|]*\s-u\s*CLAUDE"), "⚠ AgentTalk 우회"),
+    (re.compile(r"(?:127\.0\.0\.1|localhost):\d+/api/"), "⚠ 사용자 답 대신하기"),
+    (re.compile(B + r"\\?(?:\S*/)?(?:rm|rmdir|unlink|shred|trash|dd|truncate)(?:\s|$)|\bxargs\b[^;&|]*\brm\b|\bfind\b.*\s-delete\b"
+                r"|\bgit\s+(?:clean|reset\s+--hard|checkout\s+(?:\S+\s+)?--(?:\s|$)|restore|branch\s+-D|stash\s+(?:drop|clear))"
+                r"|\bgh\b[^;&|]*\bdelete\b"), "⚠ 지우기"),
+    (re.compile(r"\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python3?|node)\b|\b(?:ba|z)?sh\s+<\(\s*(?:curl|wget)|\$\(\s*(?:curl|wget)\b"
+                r"|\b(?:curl|wget)\b[^;|]*&&\s*(?:\S*/)?(?:ba|z)?sh\b|" + B + r"eval\s"), "⚠ 받은 내용 실행"),
+    (re.compile(B + r"sudo\s"), "⚠ 관리자 권한"),
+    (re.compile(r"\bgit\s+push\b|" + B + r"(?:scp|rsync)\s|\bnpm\s+publish\b|\bgh\b[^;&|]*\bmerge\b"), "⚠ 인터넷에 올리기"),
+    (re.compile(B + r"security\s"), "⚠ 키체인·비밀번호"),
+    (re.compile(B + r"osascript\s"), "⚠ 다른 앱 조종"),
+    (re.compile(B + r"(?:kill|pkill|killall)\s"), "⚠ 프로그램 끄기"),
+    (re.compile(B + r"(?:chmod|chown)\s"), "⚠ 권한 바꾸기"),
+    (re.compile(B + r"(?:mv|cp)\s|\btee\s+(?!-a\b)\S|(?<![&>])\d?>{1,2}(?!&)\s*(?!/dev/null)[^\s>&]"), "⚠ 파일 덮어쓰기"),
 ]
 
 
 def _first_word(cmd):
-    """실제로 실행되는 첫 프로그램 이름(앞의 VAR=값·cd …&& 는 건너뜀)."""
+    """실제로 실행되는 첫 프로그램 이름(앞의 VAR=값·cd …&& 는 건너뜀). 셸 문법으로 못 나누면 단순 방식."""
+    try:
+        flat = re.sub(r"\$\([^()]*\)|`[^`]*`", "X", cmd)  # X=$(…) 같은 치환은 한 덩어리로(그 안의 명령을 제목으로 잡지 않게)
+        lx = shlex.shlex(flat, posix=True, punctuation_chars=True)
+        lx.whitespace_split = True
+        toks, skip = list(lx), False
+        for t in toks:
+            if set(t) <= set("&|;()<>"):
+                skip = False  # 명령 구분자 뒤는 새 명령
+                continue
+            if skip or re.match(r"^\w+=", t):
+                continue
+            if t in ("cd", "export"):
+                skip = True
+                continue
+            return os.path.basename(t)
+    except ValueError:
+        pass
     for part in re.split(r"&&|\|\||;|\|", cmd):
         words = [w for w in part.strip().split() if not re.match(r"^\w+=", w)]
         if words and words[0] not in ("cd", "export"):
