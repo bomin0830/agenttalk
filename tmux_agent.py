@@ -207,15 +207,33 @@ def accept_trust(session, cwd, wait=20):
     return False
 
 
+DIALOG_RE = re.compile(r"^\s*❯\s*\d+\.\s|esc to cancel|Do you want to|Would you like to", re.M)  # 권한·선택·plan 승인 창
+BUSY_RE = re.compile(r"esc to interrupt", re.I)  # 턴 진행 중
+
+
+def dialog_open(s):
+    """화면에 번호 선택지 창(권한 창·AskUserQuestion·plan 승인 등)이 떠 있나. 이때 Enter 는 그 창의 선택으로 들어간다."""
+    return bool(DIALOG_RE.search(s))
+
+
+def idle(s):
+    """입력창에서 기다리는 중인가(선택 창 없음·작업 중 아님). 입력창 글자는 보지 않는다 — 빈 입력창에도
+    흐린 「추천 입력」이 보일 때가 있어 글자로는 비었는지 알 수 없다."""
+    return bool(CURSOR_RE.search(s)) and not dialog_open(s) and not BUSY_RE.search(s)
+
+
 def send_text(session, text):
-    """입력창에 글자를 넣고 Enter. 줄바꿈은 한 줄로(여러 줄이면 claude 가 중간에 보냄)."""
-    if not alive(session):
+    """입력창에 글자를 넣고 Enter. 줄바꿈은 한 줄로(여러 줄이면 claude 가 중간에 보냄).
+    선택 창이 떠 있으면 보내지 않고, Enter 직전에도 다시 확인해 그새 뜬 창의 기본 선택(「Yes」)으로 들어가지 않게 한다."""
+    if not alive(session) or dialog_open(screen(session)):
         return False
     text = re.sub(r"[\r\n]+", " ", text)
     if _on(session, "send-keys", "-t", _pane(session), "-l", "--", text).returncode != 0:  # -- : 「-」로 시작하는 글도 글자로
         return False
     for _ in range(4):  # 붙여 넣기로 인식된 글이 다 들어간 뒤 Enter. 가끔 Enter 가 먹히지 않아 입력창에 남아 있으면 다시 누른다
         time.sleep(0.7)
+        if dialog_open(screen(session)):
+            return False
         if _on(session, "send-keys", "-t", _pane(session), "Enter").returncode != 0:
             return False
         time.sleep(0.5)

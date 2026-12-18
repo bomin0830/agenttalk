@@ -271,8 +271,8 @@ def nudge_watch(key, mid, limit=600, step=5):
                 continue
             if not tmux_agent.alive(sess):
                 return  # 세션이 없으면 화면의 「멈춤 — 다시 띄우기」에 맡김
-            if perm_pending(perm_room) or "Do you want" in tmux_agent.screen(sess):
-                continue  # 권한 창이 떠 있을 때 글자를 넣으면 창의 선택지로 들어간다
+            if perm_pending(perm_room) or not tmux_agent.idle(tmux_agent.screen(sess)):
+                continue  # 빈 입력창에서 쉬고 있을 때만(작업 중·권한 창·선택 창이면 글자가 그 창으로 들어간다)
             with _nudge_lock:
                 if time.time() - _nudged.get(sess, 0) < NUDGE_COOLDOWN:
                     return
