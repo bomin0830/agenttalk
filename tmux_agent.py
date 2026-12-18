@@ -4,7 +4,8 @@
 import os, re, shlex, shutil, subprocess, time
 
 PREFIX = "agenttalk-"
-MISSING = "tmux가 필요합니다: 터미널에서 brew install tmux 를 실행한 뒤 다시 눌러 주세요."
+MISSING = "tmux가 필요합니다: 터미널에서 brew install tmux 를 실행한 뒤 다시 눌러 주세요."  # 화면(버튼)용
+MISSING_CLI = "tmux가 필요합니다: 터미널에서 brew install tmux 를 실행한 뒤 같은 명령을 다시 실행해 주세요."
 # 처음 여는 폴더에서 claude 가 묻는 「이 폴더를 믿나요?」 화면. hook 이 있는 폴더는 기본 선택이 「No, exit」라
 # 커서(❯)를 「Yes」 줄로 옮긴 뒤 Enter 한다
 TRUST_RE = re.compile(r"trust (?:the files in )?this folder|Do you trust", re.I)

@@ -306,6 +306,8 @@ def next_t_key():
     return f"T-{day}-{n}"
 
 
+STEPS_ORCA = "\n".join(f"- [ ] {x}" for x in ("기획", "구현", "테스트", "리뷰", "개발 배포", "운영 배포"))
+STEPS_SIMPLE = "\n".join(f"- [ ] {x}" for x in ("할 일 정리", "진행", "확인", "끝"))  # Orca 없이(개발 아닌 일에도 맞게)
 TASK_PLAN = """# [{key}] {title}
 
 - 방: {key} · 만든 때: {at} KST · 출처: {source}
@@ -316,12 +318,7 @@ TASK_PLAN = """# [{key}] {title}
 (티켓 에이전트가 채움)
 
 ## 단계
-- [ ] 기획
-- [ ] 구현
-- [ ] 테스트
-- [ ] 리뷰
-- [ ] 개발 배포
-- [ ] 운영 배포
+{steps}
 
 ## 결정 기록
 """
@@ -354,7 +351,7 @@ def create_room(title, key=None, repos=None, source="manual", agent=True):
     with open(os.path.join(d, "task-plan.md"), "w", encoding="utf-8") as f:
         f.write(TASK_PLAN.format(key=key, title=title, at=store.now().strftime("%m-%d %H:%M"), source=source,
                                  jira=f"{config.JIRA_SITE}/browse/{key}" if info.get("jira") and config.JIRA_SITE else (key if info.get("jira") else "없음"),
-                                 repos=", ".join(repos or []) or "-"))
+                                 repos=", ".join(repos or []) or "-", steps=STEPS_ORCA if config.ORCA_ON else STEPS_SIMPLE))
     tail = {True: " · 티켓 에이전트를 띄우는 중", "request": f" · 에이전트 생성 대기({store.MASTER}가 규칙 확인 뒤 띄움)"}.get(agent, "")
     store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": f"방 개설 — {title}" + tail,
                      "docs": [os.path.relpath(os.path.join(d, "task-plan.md"), store.ROOT)]})
@@ -975,22 +972,22 @@ def main():
             if not config.ORCA_ON and not a.no_agent:
                 tmux_agent.tmux_bin()  # 방만 만들어지고 에이전트가 안 뜨는 일이 없게 먼저 확인
             print(*create_room(a.title, a.key, a.repo, agent=not a.no_agent))
-        except tmux_agent.TmuxMissing as e:
-            sys.exit(str(e))
+        except tmux_agent.TmuxMissing:
+            sys.exit(tmux_agent.MISSING_CLI)
     elif a.cmd == "launch":
         if not (a.room or a.room_pos):
             sys.exit("방 키 필요")
         try:
             launch(a.room or a.room_pos)
-        except tmux_agent.TmuxMissing as e:
-            sys.exit(str(e))
+        except tmux_agent.TmuxMissing:
+            sys.exit(tmux_agent.MISSING_CLI)
     elif a.cmd == "master-start":
         if config.ORCA_ON:
             sys.exit("Orca 를 쓰는 설정(orca.enabled=true)에서는 master 를 Orca 터미널에서 직접 엽니다(README 「master 운영」).")
         try:
             sess, new = master_start()
-        except tmux_agent.TmuxMissing as e:
-            sys.exit(str(e))
+        except tmux_agent.TmuxMissing:
+            sys.exit(tmux_agent.MISSING_CLI)
         print(f"{'띄움' if new else '이미 실행 중'}: tmux 세션 {sess} (보려면 tmux attach -t {sess}, 나올 때 Ctrl-b d)")
     elif a.cmd == "doctor":
         sys.exit(cmd_doctor())

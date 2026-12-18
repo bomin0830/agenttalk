@@ -914,15 +914,22 @@ function openDoc(path) {
 // ---------- 방 추가·나가기 ----------
 async function openAdd() {
   $('newKey').value = ''; $('newTitle').value = '';
-  $('addModal').classList.remove('hidden');
-  if (tmuxMode()) $('newKey').nextElementSibling.textContent = '비워 두면 자동 번호로 방을 만들고 담당 에이전트를 바로 띄웁니다.';
-  setTimeout(() => $('newKey').focus(), 50);
+  const m = $('addModal'), t = tmuxMode();  // Orca 없이: 쉬운 말, 생략 가능한 칸(키·레포)은 숨김
+  m.querySelector('.mhead h3').textContent = t ? '새 일 추가' : '새 Task 추가 및 에이전트 방 개설';
+  m.querySelector('.mhead .sub').textContent = t ? '일 이름을 적으면 방이 열리고 담당 에이전트가 바로 일을 시작합니다.' : '등록 즉시 전용 티켓 에이전트 방과 task-plan.md가 생성됩니다.';
+  $('newTitle').previousElementSibling.innerHTML = (t ? '일 이름' : '작업 제목') + ' <span class="acc-t">*</span>';
+  $('newTitle').placeholder = t ? '예: 가족 여행 일정 짜기' : '예: 로그인 화면 문구 수정';
+  $('newKey').closest('.fld').classList.toggle('hidden', t);
+  $('newRepos').closest('.fld').classList.toggle('hidden', t);
+  m.querySelector('[data-act=confirmAdd]').lastChild.textContent = t ? ' 만들고 들어가기' : ' Task 생성 및 입장';
+  m.classList.remove('hidden');
+  setTimeout(() => $(t ? 'newTitle' : 'newKey').focus(), 50);
   if (!S.repos) { try { S.repos = (await api('/api/repos')).repos; } catch (e) { S.repos = []; } }
   $('newRepos').innerHTML = S.repos.map(r => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join('');
 }
 async function confirmAdd() {
   const key = $('newKey').value.trim().toUpperCase(), title = $('newTitle').value.trim();
-  if (!title) { toast('작업 제목을 입력해 주세요.'); return $('newTitle').focus(); }
+  if (!title) { toast(tmuxMode() ? '일 이름을 입력해 주세요.' : '작업 제목을 입력해 주세요.'); return $('newTitle').focus(); }
   if (key && !/^[A-Z][A-Z0-9]+-\d+$/.test(key)) return toast('티켓 키 형식이 아닙니다(예: PROJ-123).');
   const repos = [...document.querySelectorAll('#newRepos input:checked')].map(e => e.value);
   try {
