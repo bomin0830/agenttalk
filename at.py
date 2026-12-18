@@ -60,6 +60,28 @@ def from_terminal():
         return False
 
 
+PTY_WRAPPERS = {"script", "unbuffer", "expect"}
+
+
+def pty_wrapped(depth=4):
+    """윗 프로세스(부모부터 depth 대)에 대리 터미널 프로그램(script·unbuffer·expect)이 있나. 에이전트가 TTY 를 흉내 내는 우회 막기."""
+    pid = os.getppid()
+    for _ in range(depth):
+        if pid <= 1:
+            return False
+        try:
+            out = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if not out:
+            return False
+        ppid, comm = out.split(None, 1)
+        if os.path.basename(comm.strip()).lower() in PTY_WRAPPERS:
+            return True
+        pid = int(ppid)
+    return False
+
+
 def broad(d):
     """홈 폴더나 그 위(/, /Users …) 처럼 너무 넓은 폴더인지."""
     r, h = os.path.realpath(d), os.path.realpath(os.path.expanduser("~"))
@@ -89,6 +111,8 @@ def cmd_post(a):
             store.ensure_room(key, store.FIXED[key])
         else:
             sys.exit(f"방 없음: {key}")
+    if a.sender in ("user", "system") and pty_wrapped():
+        sys.exit(f"--from {a.sender} 는 script·unbuffer·expect 같은 대리 터미널로는 쓸 수 없습니다. 사람이 터미널에서 직접 쳐 주세요.")
     if not from_terminal():  # 사람이 터미널에서 친 게 아니면(에이전트·스크립트): 사용자·시스템 이름 금지, 자기 폴더 밖 파일 금지
         if a.sender in ("user", "system"):
             sys.exit(f"--from {a.sender} 는 사람이 터미널에서 직접 칠 때만 됩니다. 자기 이름(방 키 또는 {store.MASTER})으로 쓰세요.")
@@ -239,6 +263,7 @@ WATCH_LOCKS = []  # 감시가 끝날 때까지 잡고 있는 잠금 파일(프�
 
 def watch_lock(path):
     """같은 감시가 이미 켜져 있으면 False(같은 글이 두 번 전달되지 않게). 켜져 있지 않으면 잠그고 True."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     f = open(path, "a")
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -252,6 +277,32 @@ def watch_lock(path):
 ALREADY = "이미 켜져 있음: 같은 감시가 이미 돌고 있습니다. 다시 켜지 마세요 — 그 감시가 새 글을 전달합니다."
 
 
+def ppid_of(pid):
+    try:
+        return int(subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout.strip() or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return -1
+
+
+class Orphan:
+    """감시를 띄운 쪽(claude)이 죽었는지. 감시는 보통 claude → 셸 → python 으로 뜨므로 부모(셸)와 그 부모(claude)를 본다.
+    시작 때와 달라지면(1 등에 입양) 고아 감시 — 글을 받아 가도 전할 곳이 없어 유실되므로 끝낸다(잠금은 프로세스가 끝나며 풀림)."""
+
+    def __init__(self, every=5):
+        self.p = os.getppid()
+        self.gp = ppid_of(self.p)
+        self.every, self.n = every, 0
+
+    def check(self):
+        self.n += 1
+        if os.getppid() != self.p:
+            return True
+        if self.n % self.every or self.gp <= 1:
+            return False
+        gp = ppid_of(self.p)
+        return gp != -1 and gp != self.gp
+
+
 def cmd_watch_all(a):
     """티켓 에이전트가 없는 모든 방(own_watch 고정 방 제외)의 사용자 글을 한 감시로 받는다(master 용)."""
     if not a.once and not watch_lock(os.path.join(store.ROOMS, f".watch-{a.name}-all.lock")):
@@ -259,7 +310,11 @@ def cmd_watch_all(a):
         return
     cname = f".cursor-{a.name}-all"  # 방 하나 감시(--room _master --name master)와 커서가 안 겹치게
     first = True
+    orphan = Orphan()
     while True:
+        if orphan.check():
+            print("감시를 띄운 에이전트가 끝나 감시도 끝냅니다.", flush=True)
+            return
         open(os.path.join(store.ROOMS, f".watch-{a.name}-all"), "w").write(str(int(time.time())))
         got = False
         try:
@@ -326,7 +381,11 @@ def cmd_watch(a):
         except OSError:
             pass
     dl_p = os.path.join(d, f".delivered-{name}")  # --to-agent 글: 커서와 상관없이 한 번씩 전달
+    orphan = Orphan()
     while True:
+        if orphan.check():
+            print("감시를 띄운 에이전트가 끝나 감시도 끝냅니다.", flush=True)
+            return
         new = notes = []
         try:  # 방이 보관(_archive 로 이동)돼 폴더가 사라지면 이번 차례는 건너뛰고 계속 감시
             open(hb, "w").write(str(int(time.time())))

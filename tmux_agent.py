@@ -208,7 +208,9 @@ def accept_trust(session, cwd, wait=20):
 
 
 DIALOG_RE = re.compile(r"^\s*❯\s*\d+\.\s|esc to cancel|Do you want to|Would you like to", re.M)  # 권한·선택·plan 승인 창
-BUSY_RE = re.compile(r"esc to interrupt", re.I)  # 턴 진행 중
+# 턴 진행 중: 예전 화면의 「esc to interrupt」, 지금 화면의 진행 줄(「✶ Onioning… (7s · ↓ 322 tokens)」처럼 기호·낱말…·(숫자).
+# 끝난 줄 「✻ Baked for 7m · done」은 「…(」가 없어 맞지 않는다)
+BUSY_RE = re.compile(r"esc to interrupt|^\s*[^\w\s❯│─╌⎿⏺>]\s+\S[^\n]*?…\s*\((?:\d|running)", re.I | re.M)
 
 
 def dialog_open(s):

@@ -23,26 +23,31 @@ ERR = os.path.join(HERE, "hook-error.log")
 
 
 # 방(파일)에 남기기 전에 가릴 비밀값: Authorization 헤더·Bearer 토큰·sk-/ghp_ 류 키·token=/password= 류 값
-# 값 부분은 공백·따옴표·명령 구분자(; | & < > ( ))에서 멈춘다 — 뒤에 이어진 실제 명령은 남긴다
+# 값: 따옴표로 싼 값은 닫는 따옴표까지 통째로(안의 ; | & 도 값), 따옴표 없는 값은 셸처럼 공백·; | & < > ( ) 에서 멈춘다
+# — 뒤에 이어진 실제 명령은 남긴다
 V = r"[^\s'\"&;|<>()]"
+VAL = r"""(?:'[^']*'|"[^"]*"|""" + V + "+)"
 SECRET_RES = [
-    (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?" + V + "+"), r"\1***"),
+    # Authorization 헤더는 보통 따옴표 안에 있어 공백·따옴표에서만 멈춘다
+    (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?[^\s'\"]+"), r"\1***"),
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{6,}"), r"\1 ***"),
     (re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{6,}"), "***"),
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr|github_pat|xox[abposr]|glpat|AKIA)[A-Za-z0-9_\-]{6,}"), "***"),
-    (re.compile(r"(?i)\b([\w\-]*(?:token|secret|passw(?:or)?d|pwd|api[_\-]?key|access[_\-]?key)[\w\-]*\s*[=:]\s*)(['\"]?)" + V + "+"), r"\1\2***"),
+    (re.compile(r"(?i)\b([\w\-]*(?:token|secret|passw(?:or)?d|pwd|api[_\-]?key|access[_\-]?key)[\w\-]*\s*[=:]\s*)" + VAL), r"\1***"),
     # 따옴표 JSON 키: "password": "x", "api_key": "x"
     (re.compile(r'(?i)("[\w\-]*(?:passw(?:or)?d|pwd|secret|token|api[_\-]?key|access[_\-]?key)[\w\-]*"\s*:\s*")[^"]*'), r"\1***"),
     # --password x, --token=x 등
-    (re.compile(r"(?i)(--(?:password|passwd|api-key|apikey|token|secret)[= ])(['\"]?)" + V + "+"), r"\1\2***"),
+    (re.compile(r"(?i)(--(?:password|passwd|api-key|apikey|token|secret)[= ])" + VAL), r"\1***"),
     # 접미사 환경변수: DB_PASS=x, MYSQL_PWD=x
-    (re.compile(r"\b([A-Z0-9_]*_(?:PASS|PWD|PASSWORD)\s*=\s*)(['\"]?)" + V + "+"), r"\1\2***"),
-    # mysql -pPASS (붙여 쓴 암호)
-    (re.compile(r"(?i)(\b(?:mysql\w*|mariadb\w*)\b[^\n|;&]*?\s-p)(?=[^\s-])" + V + "+"), r"\1***"),
-    # curl -u user:pass
-    (re.compile(r"((?:^|\s)(?:-u|--user)\s*['\"]?" + V + r"+?:)" + V + "+"), r"\1***"),
-    # URL 안 user:pass@
-    (re.compile(r"(://[^\s/:@;|&<>()'\"]+:)[^\s/@;|&<>()'\"]+@"), r"\1***@"),
+    (re.compile(r"\b([A-Z0-9_]*_(?:PASS|PWD|PASSWORD)\s*=\s*)" + VAL), r"\1***"),
+    # mysql -pPASS (붙여 쓴 암호), sshpass -p 암호
+    (re.compile(r"(?i)(\b(?:mysql\w*|mariadb\w*)\b[^\n|;&]*?\s-p)(?=[^\s-])" + VAL), r"\1***"),
+    (re.compile(r"(\bsshpass\s+(?:-[^p\s]\S*\s+)*-p\s*)" + VAL), r"\1***"),
+    # curl -u user:pass (따옴표 안이면 닫는 따옴표 전까지)
+    (re.compile(r"((?:^|\s)(?:-u|--user)\s*(['\"])[^\s:'\"]+:)[^'\"]*"), r"\1***"),
+    (re.compile(r"((?:^|\s)(?:-u|--user)\s*[^\s:'\"]+:)" + V + "+"), r"\1***"),
+    # URL 안 user:pass@ (비밀번호에 괄호 등이 있어도)
+    (re.compile(r"(://[^\s/:@'\"]+:)[^\s/@'\"]+@"), r"\1***@"),
     # JWT
     (re.compile(r"\beyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*"), "***"),
 ]
@@ -74,7 +79,8 @@ def _cut(v, n):
 # 조심할 명령 표지(제목 앞에 붙임). 위에서부터 처음 맞는 것 하나. 모든 경우를 잡지는 못한다(최선 노력)
 B = r"(?:^|[\s;&|(`{])"  # 명령 시작 자리
 DANGER = [
-    (re.compile(r"\bCLAUDECODE=|\bCLAUDE_CODE_ENTRYPOINT=|\benv\b[^;&|]*\s-u\s*CLAUDE"), "⚠ AgentTalk 우회"),
+    (re.compile(r"\bCLAUDECODE=|\bCLAUDE_CODE_ENTRYPOINT=|\benv\b[^;&|]*\s-u\s*CLAUDE|--from\s+['\"]?(?:user|system)\b"
+                r"|" + B + r"script\s|\bunbuffer\b|" + B + r"expect\s|/dev/tty|\bpty\.spawn|\bimport\s+pty\b|\bopenpty\b"), "⚠ AgentTalk 우회"),
     (re.compile(r"(?:127\.0\.0\.1|localhost):\d+/api/"), "⚠ 사용자 답 대신하기"),
     (re.compile(B + r"\\?(?:\S*/)?(?:rm|rmdir|unlink|shred|trash|dd|truncate)(?:\s|$)|\bxargs\b[^;&|]*\brm\b|\bfind\b.*\s-delete\b"
                 r"|\bgit\s+(?:clean|reset\s+--hard|checkout\s+(?:\S+\s+)?--(?:\s|$)|restore|branch\s+-D|stash\s+(?:drop|clear))"
