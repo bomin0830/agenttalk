@@ -475,7 +475,9 @@ def create_room(title, key=None, repos=None, source="manual", agent=True):
                                  jira=f"{config.JIRA_SITE}/browse/{key}" if info.get("jira") and config.JIRA_SITE else (key if info.get("jira") else "없음"),
                                  repos=", ".join(repos or []) or "-", steps=STEPS_ORCA if config.ORCA_ON else STEPS_SIMPLE))
     tail = {True: " · 티켓 에이전트를 띄우는 중", "request": f" · 에이전트 생성 대기({store.MASTER}가 규칙 확인 뒤 띄움)"}.get(agent, "")
+    tail_en = {True: " · starting the ticket agent", "request": f" · waiting for an agent ({store.MASTER} starts it after checking the rules)"}.get(agent, "")
     store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": f"방 개설 — {title}" + tail,
+                     "en": {"text": f"Room opened — {title}" + tail_en},
                      "docs": [os.path.relpath(os.path.join(d, "task-plan.md"), store.ROOT)]})
     if agent == "request":
         request_agent(key, {"jira": "Jira 자동 개설", "manual": "화면 [+ 추가]"}.get(source, source))
@@ -511,7 +513,8 @@ def request_agent(key, source="화면"):
     repos = ", ".join(info.get("repos") or []) or "-"
     m = store.post("_master", {"from": "agenttalk", "role": "agent", "type": "TEXT", "agentRequest": key,
                                "reqTitle": title, "reqRepos": repos, "reqSource": source,
-                               "text": f"에이전트 생성 요청 — {key} {title}(레포: {repos}, 출처: {source}). {store.MASTER}가 규칙 확인 뒤 바로 띄웁니다."})
+                               "text": f"에이전트 생성 요청 — {key} {title}(레포: {repos}, 출처: {source}). {store.MASTER}가 규칙 확인 뒤 바로 띄웁니다.",
+                               "en": {"text": f"Agent request — {key} {title} (repos: {repos}, source: {source}). {store.MASTER} starts it after checking the rules."}})
     store.bridge_out("_master", m)  # TEXT → board-events 「진행」(알림 없음)
     return m["id"]
 
@@ -671,10 +674,12 @@ def leave(key):
     info = store.room_info(key) or {}
     wt = (info.get("agent") or {}).get("worktree") or (os.path.join(WORKSPACES, key) if WORKSPACES else "")
     if not config.ORCA_ON:  # tmux: 세션만 닫고 작업 폴더(만든 파일)는 남긴다
-        store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": f"방 나가기 — 에이전트 종료·보관 (작업 폴더는 남겨 둠: {wt})"})
+        store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": f"방 나가기 — 에이전트 종료·보관 (작업 폴더는 남겨 둠: {wt})",
+                         "en": {"text": f"Left the room — agent stopped, archived (work folder kept: {wt})"}})
         tmux_agent.close((info.get("agent") or {}).get("tmux") or tmux_agent.session_name(key))
     else:
-        store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": "방 나가기 — 에이전트 종료·작업 공간 해제·보관"})
+        store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": "방 나가기 — 에이전트 종료·작업 공간 해제·보관",
+                         "en": {"text": "Left the room — agent stopped, workspace released, archived"}})
     if config.ORCA_ON and WORKSPACES and os.path.isdir(wt) and wt.startswith(WORKSPACES + "/"):
         try:
             orca("terminal", "close", "--worktree", "path:" + wt, "--all")

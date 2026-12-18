@@ -4,6 +4,131 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
 
+// ---------- 화면 언어(한글 / English) ----------
+// 문구표 EN: 화면 한글 문구 → 영어. {이름} 자리는 tr(문구, {이름: 값}) 로 채운다. 표에 없거나 한글 모드면 한글 그대로
+const LKEY = 'agenttalk.lang';
+const LANG = (() => { try { return localStorage.getItem(LKEY); } catch (e) { return null; } })() || (/^ko\b/i.test(navigator.language || '') ? 'ko' : 'en');
+const ENG = LANG === 'en';
+const EN = {
+  // index.html
+  '진행중인 Task 열기': 'Open active tasks', '진행중인 Task 창 다시 열기': 'Reopen the active tasks panel', '진행중인 Task': 'Active tasks',
+  '새 결정·질문·완료·답장을 이 기기 알림으로 받기': 'Get alerts on this device for new decisions, questions, completions and replies', '알림 켜기': 'Alerts',
+  '추가': 'Add', '진행중인 Task 창 닫기': 'Close the active tasks panel', 'Task 키, 작업 제목, 에이전트 검색...': 'Search task key, title, agent...',
+  '전체': 'All', '결정필요': 'Needs decision', '진행중': 'In progress', '결정필요 티켓 최상단 고정': 'Rooms needing a decision stay on top', '최신 메시지순': 'Newest first',
+  '드래그하여 티켓 목록 넓이 조절': 'Drag to resize the task list', '이 방 대화 검색 (본문·인용·첨부 파일명)': 'Search this room (text, quotes, file names)',
+  '이전 결과(위) · Enter': 'Previous result (up) · Enter', '다음 결과(아래) · Shift+Enter': 'Next result (down) · Shift+Enter', '검색 닫기 (ESC)': 'Close search (ESC)',
+  '이전 결과(위) · Shift+Enter': 'Previous result (up) · Shift+Enter', '다음 결과(아래) · Enter': 'Next result (down) · Enter',
+  '결정 필요': 'Decision needed', '바로가기': 'Go to it', '답장 취소 (ESC)': 'Cancel reply (ESC)',
+  '이미지 파일 선택': 'Choose image files', '사진 첨부': 'Attach photo', '모든 종류의 파일 선택(20MB까지)': 'Choose any file (up to 20MB)', '파일 첨부': 'Attach file',
+  '맥 스크린샷 폴더의 가장 최근 캡처 첨부': 'Attach the latest capture from the Mac screenshot folder', '최근 캡처 첨부': 'Attach latest capture',
+  '스킬 골라 입력창 앞에 /스킬이름 넣기': 'Pick a skill to put /skill-name at the start of the input', '스킬': 'Skills',
+  '에이전트에게 지시사항, 질문 답변을 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)': 'Write instructions or answers for the agent... (Enter to send, Shift+Enter for a new line)',
+  '전송': 'Send', '드래그하여 MD 뷰어 넓이 조절': 'Drag to resize the MD viewer', '채팅으로': 'To chat', '생성된 Markdown 산출물': 'Generated Markdown files',
+  '문서 없음': 'No documents', '마크다운 원문 복사': 'Copy the Markdown source', '복사': 'Copy', 'MD 뷰어 창 닫기': 'Close the MD viewer', '이 문서에서 검색': 'Search this document',
+  '채팅방 창 다시 열기': 'Reopen the chat panel', '채팅 열기': 'Open chat', 'MD 뷰어 창 다시 열기': 'Reopen the MD viewer', 'MD뷰어 열기': 'Open MD viewer',
+  'Task 목록': 'Tasks', '채팅방': 'Chat', '문서': 'Docs',
+  '새 Task 추가 및 에이전트 방 개설': 'Add a task and open an agent room', '등록 즉시 전용 티켓 에이전트 방과 task-plan.md가 생성됩니다.': 'A dedicated ticket agent room and task-plan.md are created right away.',
+  'Task / 티켓 키': 'Task / ticket key', '예: PROJ-123': 'e.g. PROJ-123', '비우면 방을 만들지 않고 master 방에서 먼저 논의합니다.': 'If empty, no room is created; it is discussed in the master room first.',
+  '작업 제목': 'Task title', '예: 로그인 화면 문구 수정': 'e.g. Fix the login screen text', '다룰 레포(티켓 에이전트가 지시할 곳)': 'Repos to work on (where the ticket agent sends work)',
+  '취소': 'Cancel', 'Task 생성 및 입장': 'Create task and enter', '채팅방 나가기 및 에이전트 정리': 'Leave the room and clean up the agent',
+  '채팅방을 나가면 아래가 정리됩니다:': 'Leaving the room cleans up the following:', '티켓 에이전트 터미널·세션': 'Ticket agent terminal and session:', '즉시 종료': 'stopped immediately',
+  '에이전트 작업 공간(워크트리)': 'Agent workspace (worktree):', '삭제': 'deleted', '— 레포 작업 워크트리는 그대로': '— repo work worktrees stay',
+  '대화 내역과': 'Chat history and', '산출물': 'files:', '보관함으로 이동': 'moved to the archive', '나가기 및 에이전트 종료': 'Leave and stop the agent',
+  'Jira 완료 — 터미널까지 제거할까요?': 'Jira done — remove the terminal too?', '「예」를 누르면 「채팅방 나가기」와 같이 정리됩니다:': '"Yes" cleans up the same way as "Leave room":',
+  '종료': 'stopped', ', 에이전트 워크트리': ', agent worktree', '「아니요」는 Jira 상태만 바꾸고 방·터미널은 그대로 둡니다.': '"No" only changes the Jira status and keeps the room and terminal.',
+  '아니요': 'No', '예, 터미널까지 제거': 'Yes, remove the terminal too', '이 작업을 중단할까요?': 'Stop this task?', '작성 중인 답변 작업을 멈춥니다.': 'Stops the reply being written.',
+  '중단': 'Stop', '스킬 선택': 'Choose a skill', '닫기 (ESC)': 'Close (ESC)', '스킬 이름·설명 검색': 'Search skill name or description',
+  '고르면 입력창 맨 앞에 /스킬이름 이 들어갑니다. 보내기는 직접 하세요.': 'Picking one puts /skill-name at the start of the input. Send it yourself.',
+  '화면 언어 바꾸기 (English)': 'Change screen language (한국어)',
+  // app.js
+  '첨부 {n}개': '{n} attachments', '@{who}에게 답장': 'Reply to @{who}', '{who}에게 답장': 'Reply to {who}', '나': 'me', '실패: ': 'Failed: ',
+  'tmux가 필요합니다: 터미널에서 brew install tmux 를 실행한 뒤 다시 눌러 주세요.': 'tmux is required: run brew install tmux in a terminal, then try again.',
+  '[결정요청] {t}': '[Decision] {t}', '[임시]': '[Draft]', '{who} 입력중…': '{who} is typing…', '에이전트 있음': 'Agent on', '에이전트 없음': 'No agent',
+  '[고정]': '[Pinned]', '고정': 'Pin', '고정 해제': 'Unpin', '고정 방으로 고정': 'Pin to pinned rooms', '에이전트 대기': 'Waiting for agent', '고정 방': 'Pinned rooms',
+  '조건에 맞는 Task 채팅방이 없습니다.': 'No task rooms match.',
+  '총괄 비서({m}) — 여기에 쓰면 {m}가 답하고, 필요하면 담당 에이전트를 만들어 줍니다': 'Lead assistant ({m}) — write here and {m} answers, creating a dedicated agent if needed',
+  '에이전트 멈춤 — [다시 띄우기]를 눌러 주세요': 'Agent stopped — press [Restart]', '티켓 에이전트 감시 중': 'Ticket agent watching',
+  '티켓 에이전트 실행됨(감시 대기)': 'Ticket agent running (waiting to watch)', '나가는 중…': 'Leaving…', '담당 에이전트를 띄우는 중…': 'Starting the agent…',
+  '에이전트 생성 대기({m}가 규칙 확인 뒤 띄움)': 'Waiting for an agent ({m} starts it after checking the rules)',
+  '기록 없음': 'no record', '마지막 확인 {n}분 전': 'last check {n} min ago', '● {m} 감시: 꺼짐 — {list}': '● {m} watch: off — {list}', '● {m} 감시: 켜짐 ({a})': '● {m} watch: on ({a})',
+  '감시 켜기': 'Turn on watch', '사용자 글 감시': 'User message watch', '보고 로그 감시': 'Report log watch',
+  '선택된 Task 채팅방이 없습니다.': 'No task room selected.', '좌측 목록에서 진행중인 Task를 선택하거나 [+ 추가]를 눌러주세요.': 'Pick an active task on the left or press [+ Add].',
+  '목록으로': 'To list', ' · 참여: ': ' · Members: ', ' · 레포: ': ' · Repos: ', '문서 보기': 'View docs', '이 방 대화 검색': 'Search this room', '검색': 'Search',
+  '왼쪽 목록 「고정 방」에 고정하거나 해제': 'Pin to or unpin from "Pinned rooms" on the left',
+  '에이전트 창이 꺼져 있습니다. 같은 폴더에서 다시 띄웁니다': 'The agent window is off. Restart it in the same folder', '멈춤 — 다시 띄우기': 'Stopped — Restart',
+  '이 방 전용 담당 에이전트를 바로 띄웁니다': 'Start a dedicated agent for this room now', '에이전트 만들기': 'Create agent',
+  'master 방에 생성 요청을 올립니다({m}가 규칙 확인 뒤 띄움)': 'Post a request in the master room ({m} starts it after checking the rules)', '에이전트 생성 요청': 'Request agent',
+  '채팅방 나가기 및 에이전트 세션 정리': 'Leave the room and clean up the agent session', '채팅방 나가기': 'Leave room', '채팅방 창 닫기': 'Close the chat panel',
+  '({n}건) ': '({n}) ', '이전 메시지 {n}개 더 보기': 'Show {n} earlier messages',
+  '상태 불러오는 중…': 'Loading status…', '상태를 불러오지 못했습니다': 'Could not load status', 'Jira 토큰 필요 — 상태 바꾸기 불가': 'Jira token needed — cannot change status',
+  '지금 상태: ': 'Current status: ', 'Jira로 가기': 'Open in Jira', 'Jira로 가기·상태 바꾸기': 'Open in Jira / change status',
+  'Jira 토큰 필요 — ~/.config/agenttalk/jira.env 에 토큰을 넣어 주세요.': 'Jira token needed — put a token in ~/.config/agenttalk/jira.env.',
+  '[{k}] (시험) {s} 로 바꿀 수 있습니다 — 실제로 바꾸지 않음': '[{k}] (test) Can change to {s} — not actually changed', '[{k}] Jira 상태를 {s}(으)로 바꿨습니다.': '[{k}] Changed Jira status to {s}.',
+  '[{k}] 지금 상태에서 {s}(으)로 바꿀 수 없습니다.': '[{k}] Cannot change to {s} from the current status.', 'Jira 상태 바꾸기 실패: ': 'Jira status change failed: ',
+  ' · MD 뷰어에서 열기': ' · open in MD viewer', '문서 칸에서 열기': 'Open in the docs panel', ' · 누르면 웹뷰': ' · click for web view', ' · 누르면 MD 뷰어': ' · click for MD viewer',
+  '새 탭에서 열기': 'Open in a new tab', '열기': 'Open', '내려받기': 'Download', '첨부 이미지': 'Attached image', '클릭하여 원본 메시지로 이동': 'Click to go to the original message',
+  '보고': 'Report', '질문': 'Question', '결정 요청': 'Decision request', '중단됨': 'Stopped', '이 메시지에 답장하기': 'Reply to this message', '답장': 'Reply',
+  '할 것': 'To do', '확인 요청': 'Check request', '완료': 'Done', '답장 입력중': 'typing a reply', '답변을 작성하고 있습니다…': 'Writing a reply…', '이 답변 작업 중단': 'Stop this reply',
+  ' · 답함 {n}': ' · answered {n}', '이전 결정 (←)': 'Previous decision (←)', '이전 결정': 'Previous decision', '다음 결정 (→)': 'Next decision (→)', '다음 결정': 'Next decision',
+  ' (답함)': ' (answered)', '{n}장 권장안으로 선택 — 한 번 더 누르면 확정': 'Pick recommended for {n} — click again to confirm', '권장안으로 나머지 모두 선택': 'Pick recommended for all the rest',
+  '다음 안건 →': 'Next item →', '[{k}] 권장안으로 {n}장 결정 완료': '[{k}] Decided {n} with the recommended option', ' · 실패 {n}장': ' · {n} failed', ' — 권장안 없는 {n}장은 남겨 둠': ' — left {n} without a recommendation',
+  '승인됨': 'Approved', '반려됨': 'Rejected', '삭제됨': 'Deleted', '닫힘': 'Closed', '권장': 'Recommended', '메모(선택) — 반려 사유 등': 'Note (optional) — e.g. reason for rejection',
+  '제출': 'Submit', '승인': 'Approve', '고칠 곳 있음': 'Needs changes', '반려': 'Reject', '확인 요청 · 대기': 'Check request · waiting', '결정 요청 · 대기': 'Decision request · waiting',
+  ' · 여러 개 선택 가능': ' · multiple choice', '메모: ': 'Note: ', '[{k}] 결정 완료': '[{k}] Decided', '[{k}] 반려를 보냈습니다': '[{k}] Rejection sent',
+  ' — 남은 결정 {n}건': ' — {n} decisions left', ' — 목록 상단 고정이 해제되었습니다.': ' — no longer pinned to the top of the list.', '이미 처리된 결정입니다.': 'This decision was already handled.',
+  '처리 실패: ': 'Action failed: ', '원본 메시지를 찾을 수 없습니다.': 'Could not find the original message.', '📷 첨부 이미지': '📷 Attached image',
+  '사진 {n}장': '{n} photos', '파일 {n}개': '{n} files', '이 사진 빼기': 'Remove this photo', '이 파일 빼기': 'Remove this file', ' · 전송 시 에이전트에게 함께 전달됩니다.': ' · sent to the agent with your message.',
+  '20MB가 넘어 첨부할 수 없습니다: {name} ({size})': 'Over 20MB, cannot attach: {name} ({size})', '파일은 한 번에 6개까지입니다.': 'Up to 6 files at a time.',
+  'png·jpg·gif·webp 사진만 첨부할 수 있습니다.': 'Only png, jpg, gif or webp photos can be attached.', '사진 한 장은 10MB까지입니다.': 'Each photo can be up to 10MB.', '사진은 한 번에 6장까지입니다.': 'Up to 6 photos at a time.',
+  '바탕화면에 스크린샷이 없습니다.': 'No screenshot on the desktop.', '최근 캡처': 'Latest capture', '최근 캡처를 첨부했습니다.': 'Attached the latest capture.', '캡처를 가져오지 못했습니다.': 'Could not get the capture.',
+  '전송 실패: ': 'Send failed: ', '20MB가 넘는 파일이 있습니다.': 'A file is over 20MB.', '파일을 읽지 못했습니다.': 'Could not read a file.', '첨부 전체 크기가 너무 큽니다.': 'Attachments are too large in total.',
+  '「/todo 내용」처럼 내용을 함께 적어 주세요.': 'Write the content too, like "/todo something".', '오늘 TODO({d})에 추가했습니다.': "Added to today's TODO ({d}).", 'TODO 추가 실패: ': 'Adding TODO failed: ',
+  '이 Task에서 생성된 .md 파일이 아직 없습니다.': 'No .md files from this task yet.', ' · 고정': ' · pinned', '맨 왼쪽에 고정': 'Pin to the far left', ' · {t} 수정': ' · modified {t}',
+  '오늘 TODO가 아직 없습니다.<br>입력창에 <b>/todo 내용</b>을 보내면 여기에 추가됩니다.': 'No TODO for today yet.<br>Send <b>/todo something</b> in the input to add one here.',
+  '문서를 열 수 없습니다: {p}': 'Cannot open the document: {p}', '문서가 바뀌어 다시 불러옵니다.': 'The document changed; reloading.', '체크 저장 실패: ': 'Saving the checkbox failed: ',
+  '새 일 추가': 'Add a task', '일 이름을 적으면 방이 열리고 담당 에이전트가 바로 일을 시작합니다.': 'Write a task name; a room opens and its agent starts right away.',
+  '일 이름': 'Task name', '예: 가족 여행 일정 짜기': 'e.g. Plan a family trip', ' 만들고 들어가기': ' Create and enter', ' Task 생성 및 입장': ' Create task and enter',
+  '일 이름을 입력해 주세요.': 'Enter a task name.', '작업 제목을 입력해 주세요.': 'Enter a task title.', '티켓 키 형식이 아닙니다(예: PROJ-123).': 'Not a ticket key (e.g. PROJ-123).',
+  '티켓이 없어 master 방에서 먼저 논의합니다.': 'No ticket, so it is discussed in the master room first.', '[{k}] 이미 있는 방으로 이동했습니다.': '[{k}] Moved to the existing room.',
+  '[{k}] 방을 열고 담당 에이전트를 띄우는 중입니다(10~20초).': '[{k}] Room opened; starting its agent (10-20 s).', '[{k}] 방을 열었습니다. 에이전트 생성 요청을 master 방에 올렸습니다.': '[{k}] Room opened. Posted an agent request in the master room.',
+  '추가 실패: ': 'Add failed: ', '에이전트 작업 폴더는 <b>남겨 둠</b> — 만든 파일은 그대로': 'Agent work folder is <b>kept</b> — the files it made stay',
+  '[{k}] 에이전트 종료와 보관을 진행합니다.': '[{k}] Stopping the agent and archiving.', '나가기 실패: ': 'Leave failed: ', '최소 1개의 작업 창은 열려 있어야 합니다.': 'At least one panel must stay open.',
+  '「{t}」을 고정 방에 고정했습니다.': 'Pinned "{t}" to pinned rooms.', '「{t}」 고정을 해제했습니다.': 'Unpinned "{t}".', '에이전트': 'Agent', '새 글': 'New message',
+  '🔴 결정 필요': '🔴 Decision needed', '❓ 질문': '❓ Question', '✅ 완료': '✅ Done', '💬 답장': '💬 Reply', '이 채팅방으로 이동': 'Go to this room', '지금': 'now', '알림 닫기': 'Close notification',
+  '불러오는 중…': 'Loading…', '최근 · ': 'Recent · ', '프로젝트': 'Project', '사용자': 'User', '오늘 TODO에 추가 — /todo 내용': "Add to today's TODO — /todo something",
+  '맞는 스킬이 없습니다.': 'No matching skills.', '목록을 못 불러왔습니다: {e}': 'Could not load the list: {e}', '목록을 못 불러왔습니다.': 'Could not load the list.', '맞는 스킬 없음': 'No matching skills',
+  '중단했습니다.': 'Stopped.', '문서 원문을 복사했습니다.': 'Copied the document source.', '복사하지 못했습니다.': 'Could not copy.', '복사할 문서가 없습니다.': 'No document to copy.',
+  '{m}에게 감시 켜기를 보냈습니다(꺼져 있었으면 새로 띄움).': 'Sent "turn on watch" to {m} (started anew if it was off).', '{m} 터미널에 감시 켜기를 보냈습니다.': 'Sent "turn on watch" to the {m} terminal.',
+  '이미 켜져 있습니다.': 'Already on.', '1분 안에 이미 보냈습니다.': 'Already sent within the last minute.', '{m} 터미널을 찾지 못했습니다.': 'Could not find the {m} terminal.',
+  '담당 에이전트를 띄우는 중입니다(10~20초).': 'Starting the agent (10-20 s).', 'master 방에 에이전트 생성 요청을 올렸습니다.': 'Posted an agent request in the master room.',
+  '이미 에이전트가 떠 있습니다.': 'The agent is already running.', '이미 띄우는 중입니다. 1분쯤 기다려 주세요.': 'Already starting. Please wait about a minute.',
+  '붙여넣은 이미지.png': 'pasted-image.png', '클립보드 이미지가 첨부되었습니다.': 'Clipboard image attached.', '클립보드 파일이 첨부되었습니다.': 'Clipboard file attached.',
+  '끌어온 이미지를 파일로 받지 못했습니다. 저장 후 끌어다 놓거나 복사해서 Ctrl+V 해 주세요.': 'Could not get the dragged image as a file. Save it and drag it in, or copy it and press Ctrl+V.',
+  '먼저 채팅방을 선택해 주세요.': 'Select a chat room first.',
+};
+const tr = (s, v) => (ENG && EN[s] != null ? EN[s] : s).replace(/\{(\w+)\}/g, (m, k) => v && k in v ? v[k] : m);
+// 서버가 만든 글은 en(영어판)을 함께 가진다 → English 모드면 덮어 보여 준다. 사람·에이전트가 쓴 글은 그대로
+const pvEn = s => ENG && s ? s.replace(/^\[결정요청\] /, '[Decision] ').replace(/^📷 사진$/, '📷 Photo') : s;
+function loc(m) {
+  if (!ENG || !m) return m;
+  const x = Object.assign({}, m, m.en || {});
+  if (m.resolution && m.resolution.en) x.resolution = Object.assign({}, m.resolution, m.resolution.en);
+  if (m.quote) x.quote = Object.assign({}, m.quote, {text: pvEn(m.quote.text)});
+  return x;
+}
+const locRoom = r => !ENG || !r ? r : Object.assign({}, r, {title: r.titleEn || r.title, preview: r.previewEn || pvEn(r.preview),
+  pending: (r.pending || []).map(p => Object.assign({}, p, {title: p.titleEn || p.title}))});
+const docName = n => ENG ? n.replace(/^오늘 TODO /, 'Today TODO ').replace(/^지난 대화 /, 'Past chat ') : n;
+const skSrc = s => ENG ? tr(s).replace(/^플러그인 /, 'Plugin ') : s;
+// index.html 의 글자·title·placeholder·alt 를 문구표로 바꾼다(English 모드에서 처음 한 번)
+function trDom(root) {
+  document.documentElement.lang = ENG ? 'en' : 'ko';
+  if (!ENG) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { const k = n.nodeValue.trim(); if (k && EN[k] != null) n.nodeValue = n.nodeValue.replace(k, () => EN[k]); }
+  root.querySelectorAll('[title],[placeholder],[alt]').forEach(el => ['title', 'placeholder', 'alt'].forEach(a => { const v = el.getAttribute(a); if (v && EN[v] != null) el.setAttribute(a, EN[v]); }));
+}
+
 const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const rootPfx = () => S.cfg.root ? S.cfg.root.replace(/\/?$/, '/') : '';
 const S = {
@@ -31,7 +156,7 @@ function readDraft(k) {
 function draftPreview(d) {
   const t = (d.text || '').trim().replace(/\s+/g, ' ');
   const n = (d.pending || []).length + (d.files || []).length;
-  return t || (n ? `첨부 ${n}개` : d.replyTo ? `@${d.replyTo.who}에게 답장` : '');
+  return t || (n ? tr('첨부 {n}개', {n}) : d.replyTo ? tr('@{who}에게 답장', {who: d.replyTo.who}) : '');
 }
 function saveDraft(k = S.active) {
   if (!k) return;
@@ -62,14 +187,14 @@ const tmuxMode = () => S.cfg.mode === 'tmux'; // Orca 없이 tmux 로 에이전�
 const launching = a => !!a.launchingAt && Date.now() / 1000 - a.launchingAt < 60; // 띄우기 시작 뒤 60초(서버 LAUNCH_GRACE)
 // 세션이 죽었는데 상태만 남은 방. requested 는 실제로 띄우기를 시작한 방(launchingAt)만 — request-agent 요청만 있는 방은 아님
 const stalled = room => { const a = room.agent || {}; return tmuxMode() && !room.fixed && room.sessionAlive === false && !launching(a) && (a.state === 'running' || (a.state === 'requested' && !!a.launchingAt)); };
-const errText = e => e.message === 'tmux_missing' ? e.detail : '실패: ' + e.message;
+const errText = e => e.message === 'tmux_missing' ? tr(e.detail) : tr('실패: ') + e.message;
 
 // ---------- 시각 ----------
 function hm(ts) {
   if (!ts) return '';
   const d = new Date(ts), n = new Date();
   const same = d.toDateString() === n.toDateString();
-  const t = d.toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Seoul'});
+  const t = d.toLocaleTimeString(ENG ? 'en-US' : 'ko-KR', {hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Seoul'});
   return same ? t : `${d.getMonth() + 1}/${d.getDate()} ${t}`;
 }
 
@@ -90,12 +215,12 @@ function roomHtml(r) {
   const d = isDec(r), act = r.key === S.active;
   const typ = !d && r.typing && r.typing.length;
   const dr = !act && readDraft(r.key);
-  const prev = d ? esc(czMask(`[결정요청] ${r.pending[r.pending.length - 1].title}`)) : hasDraft(dr) ? `<span class="dr">[임시]</span> ${esc(czMask(draftPreview(dr)))}` : esc(typ ? `${r.typing[0]} 입력중…` : czMask(r.preview));
+  const prev = d ? esc(czMask(tr('[결정요청] {t}', {t: r.pending[r.pending.length - 1].title}))) : hasDraft(dr) ? `<span class="dr">${tr('[임시]')}</span> ${esc(czMask(draftPreview(dr)))}` : esc(typ ? tr('{who} 입력중…', {who: r.typing[0]}) : czMask(r.preview));
   const live = r.agentState === 'running' || r.fixed;
   return `<div class="room ${act ? 'active' : ''} ${d ? 'isdec' : ''}" data-act="select" data-k="${esc(r.key)}">
-   <div class="wrap"><div class="av ${d ? 'dec' : ''} ${r.avatar ? 'hasimg' : ''}">${r.avatar ? avImg(r) : esc(avText(r))}${d ? '<span class="pulse" title="결정 필요"></span>' : `<span class="dot ${live ? 'live' : ''}" title="${live ? '에이전트 있음' : '에이전트 없음'}"></span>`}</div>
-   <div class="info"><div class="l1"><span class="row" style="min-width:0;gap:5px">${d ? `<span class="acc-t">${icon('pin')}</span>` : ''}<span class="k">[${esc(r.fixed ? '고정' : r.key)}]</span><h3>${esc(r.title)}</h3></span><span class="row" style="gap:2px;flex-shrink:0">${r.fixed ? '' : `<button class="pinb ${r.pinned ? 'on' : ''}" data-act="pin" data-k="${esc(r.key)}" title="${r.pinned ? '고정 해제' : '고정 방으로 고정'}">${icon('pin')}</button>`}<span class="tm">${esc(hm(r.lastTs))}</span></span></div>
-   <div class="l2"><span class="ag">${esc(r.agents.slice(0, 4).join(', ') || '에이전트 대기')}</span><span class="st ${d ? 'dec' : ''}">${d ? '결정필요' : '진행중'}</span></div>
+   <div class="wrap"><div class="av ${d ? 'dec' : ''} ${r.avatar ? 'hasimg' : ''}">${r.avatar ? avImg(r) : esc(avText(r))}${d ? `<span class="pulse" title="${tr('결정 필요')}"></span>` : `<span class="dot ${live ? 'live' : ''}" title="${tr(live ? '에이전트 있음' : '에이전트 없음')}"></span>`}</div>
+   <div class="info"><div class="l1"><span class="row" style="min-width:0;gap:5px">${d ? `<span class="acc-t">${icon('pin')}</span>` : ''}<span class="k">${esc(r.fixed ? tr('[고정]') : `[${r.key}]`)}</span><h3>${esc(r.title)}</h3></span><span class="row" style="gap:2px;flex-shrink:0">${r.fixed ? '' : `<button class="pinb ${r.pinned ? 'on' : ''}" data-act="pin" data-k="${esc(r.key)}" title="${tr(r.pinned ? '고정 해제' : '고정 방으로 고정')}">${icon('pin')}</button>`}<span class="tm">${esc(hm(r.lastTs))}</span></span></div>
+   <div class="l2"><span class="ag">${esc(r.agents.slice(0, 4).join(', ') || tr('에이전트 대기'))}</span><span class="st ${d ? 'dec' : ''}">${tr(d ? '결정필요' : '진행중')}</span></div>
    <div class="l3"><span class="pv ${typ && !hasDraft(dr) ? 'typing' : ''}">${prev}</span>${r.unread > 0 && !act ? `<span class="badge">${r.unread > 99 ? '99+' : r.unread}</span>` : ''}</div></div></div></div>`;
 }
 function renderList() {
@@ -108,14 +233,14 @@ function renderList() {
   // 기본 고정 방(master 맨 위)은 pinned 값과 관계없이 고정 영역, 사용자가 핀한 방은 그 아래
   const fx = r => r.key === '_master' ? 0 : r.fixed ? 1 : 2;
   const fixed = list.filter(r => r.fixed || r.pinned).sort((a, b) => fx(a) - fx(b)), rest = list.filter(r => !r.fixed && !r.pinned);
-  $('roomList').innerHTML = list.length ? (fixed.length ? '<div class="sec">고정 방</div>' + fixed.map(roomHtml).join('') + '<div class="sec">Task</div>' : '') + rest.map(roomHtml).join('')
-    : `<div class="empty">조건에 맞는 Task 채팅방이 없습니다.</div>`;
+  $('roomList').innerHTML = list.length ? (fixed.length ? `<div class="sec">${tr('고정 방')}</div>` + fixed.map(roomHtml).join('') + '<div class="sec">Task</div>' : '') + rest.map(roomHtml).join('')
+    : `<div class="empty">${tr('조건에 맞는 Task 채팅방이 없습니다.')}</div>`;
 }
 
 async function loadRooms() {
   try {
     const j = await api('/api/rooms');
-    S.rooms = j.rooms;
+    S.rooms = j.rooms.map(locRoom);
     notifyNew(j.rooms);
     if (!S.active || !S.rooms.some(r => r.key === S.active)) {
       const first = filtered()[0];
@@ -150,7 +275,7 @@ async function loadMsgs(scroll) {
   if (sig === S.msgsSig) return;
   const box = $('msgs');
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  S.msgsSig = sig; S.room = j.room; S.msgs = j.messages; S.typing = j.typing || [];
+  S.msgsSig = sig; S.room = locRoom(j.room); S.msgs = j.messages.map(loc); S.typing = j.typing || [];
   if (S.sq.open) findHits(true);
   renderChat(scroll || atBottom);
   const r = S.rooms.find(x => x.key === S.active);
@@ -159,57 +284,57 @@ async function loadMsgs(scroll) {
 }
 function agentLabel(room) {
   const a = room.agent || {};
-  if (room.key === '_master' && tmuxMode()) return `총괄 비서(${S.cfg.master}) — 여기에 쓰면 ${S.cfg.master}가 답하고, 필요하면 담당 에이전트를 만들어 줍니다`;
-  if (room.fixed) return '고정 방';
-  if (stalled(room)) return '에이전트 멈춤 — [다시 띄우기]를 눌러 주세요';
-  if (a.state === 'running') return room.alive ? '티켓 에이전트 감시 중' : '티켓 에이전트 실행됨(감시 대기)';
-  if (a.state === 'leaving') return '나가는 중…';
-  if (a.state === 'requested') return tmuxMode() && a.launchingAt ? '담당 에이전트를 띄우는 중…' : `에이전트 생성 대기(${S.cfg.master}가 규칙 확인 뒤 띄움)`;
-  return '에이전트 없음';
+  if (room.key === '_master' && tmuxMode()) return tr('총괄 비서({m}) — 여기에 쓰면 {m}가 답하고, 필요하면 담당 에이전트를 만들어 줍니다', {m: S.cfg.master});
+  if (room.fixed) return tr('고정 방');
+  if (stalled(room)) return tr('에이전트 멈춤 — [다시 띄우기]를 눌러 주세요');
+  if (a.state === 'running') return tr(room.alive ? '티켓 에이전트 감시 중' : '티켓 에이전트 실행됨(감시 대기)');
+  if (a.state === 'leaving') return tr('나가는 중…');
+  if (a.state === 'requested') return tmuxMode() && a.launchingAt ? tr('담당 에이전트를 띄우는 중…') : tr('에이전트 생성 대기({m}가 규칙 확인 뒤 띄움)', {m: S.cfg.master});
+  return tr('에이전트 없음');
 }
 // _master 방 위 master 감시 상태 한 줄. 둘 중 하나라도 꺼지면 꺼짐 + [감시 켜기]
 function renderWatch(ws) {
   const el = $('mwatch');
   if (!ws) { el.className = 'hidden'; return; }
-  const ago = w => w.ago == null ? '기록 없음' : `마지막 확인 ${w.ago}분 전`;
+  const ago = w => w.ago == null ? tr('기록 없음') : tr('마지막 확인 {n}분 전', {n: w.ago});
   const off = ws.filter(w => !w.on);
   el.className = off.length ? 'off' : 'on';
   el.innerHTML = off.length
-    ? `<p>● ${esc(S.cfg.master)} 감시: 꺼짐 — ${off.map(w => `${esc(w.label)}(${ago(w)})`).join(', ')}</p><button data-act="rewatch">감시 켜기</button>`
-    : `<p>● ${esc(S.cfg.master)} 감시: 켜짐 (${ago(ws.reduce((a, w) => (w.ago > a.ago ? w : a)))})</p>`;
+    ? `<p>${tr('● {m} 감시: 꺼짐 — {list}', {m: esc(S.cfg.master), list: off.map(w => `${esc(tr(w.label))}(${ago(w)})`).join(', ')})}</p><button data-act="rewatch">${tr('감시 켜기')}</button>`
+    : `<p>${tr('● {m} 감시: 켜짐 ({a})', {m: esc(S.cfg.master), a: ago(ws.reduce((a, w) => (w.ago > a.ago ? w : a)))})}</p>`;
 }
 function renderChat(scroll) {
   const head = $('chatHeader'), box = $('msgs'), ban = $('banner');
   if (!S.active || !S.room) {
-    head.innerHTML = `<span style="font-size:13px;font-weight:600;color:var(--muted)">선택된 Task 채팅방이 없습니다.</span>`;
-    box.innerHTML = `<div class="empty" style="margin:auto">좌측 목록에서 진행중인 Task를 선택하거나 [+ 추가]를 눌러주세요.</div>`;
+    head.innerHTML = `<span style="font-size:13px;font-weight:600;color:var(--muted)">${tr('선택된 Task 채팅방이 없습니다.')}</span>`;
+    box.innerHTML = `<div class="empty" style="margin:auto">${tr('좌측 목록에서 진행중인 Task를 선택하거나 [+ 추가]를 눌러주세요.')}</div>`;
     ban.classList.add('hidden'); renderWatch(null); return;
   }
   const room = S.room, r = S.rooms.find(x => x.key === S.active) || {pending: [], agents: []};
   const pend = S.msgs.filter(m => m.type === 'DECISION' && m.status === 'PENDING');
   const agents = [...new Set(S.msgs.filter(m => m.role === 'agent').map(m => m.from))];
-  head.innerHTML = `<div class="ch-l"><button class="ghost mob" data-act="mback" title="목록으로">←</button><div class="ch-av ${pend.length ? 'dec' : ''} ${r.avatar ? 'hasimg' : ''}">${r.avatar ? avImg(r) : esc(avText(Object.assign({}, r, {title: room.title, key: room.key, fixed: room.fixed})))}</div>
-   <div class="ch-t"><h2>${room.fixed ? '' : `<span class="acc-t">[${esc(room.key)}]</span> `}${esc(room.title)}</h2><p>● ${esc(agentLabel(room))}${agents.length ? ' · 참여: ' + esc(agents.slice(-5).join(', ')) : ''}${room.repos && room.repos.length ? ' · 레포: ' + esc(room.repos.join(', ')) : ''}</p></div></div>
-   <div class="ch-r"><button class="ghost mob" data-act="mdocs" title="문서 보기">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="이 방 대화 검색">${icon('search')}<span>검색</span></button>
-   ${room.fixed ? '' : `<button class="ghost" data-act="pin" data-k="${esc(room.key)}" title="왼쪽 목록 「고정 방」에 고정하거나 해제">${icon('pin')}<span>${r.pinned ? '고정 해제' : '고정'}</span></button>`}
+  head.innerHTML = `<div class="ch-l"><button class="ghost mob" data-act="mback" title="${tr('목록으로')}">←</button><div class="ch-av ${pend.length ? 'dec' : ''} ${r.avatar ? 'hasimg' : ''}">${r.avatar ? avImg(r) : esc(avText(Object.assign({}, r, {title: room.title, key: room.key, fixed: room.fixed})))}</div>
+   <div class="ch-t"><h2>${room.fixed ? '' : `<span class="acc-t">[${esc(room.key)}]</span> `}${esc(room.title)}</h2><p>● ${esc(agentLabel(room))}${agents.length ? tr(' · 참여: ') + esc(agents.slice(-5).join(', ')) : ''}${room.repos && room.repos.length ? tr(' · 레포: ') + esc(room.repos.join(', ')) : ''}</p></div></div>
+   <div class="ch-r"><button class="ghost mob" data-act="mdocs" title="${tr('문서 보기')}">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="${tr('이 방 대화 검색')}">${icon('search')}<span>${tr('검색')}</span></button>
+   ${room.fixed ? '' : `<button class="ghost" data-act="pin" data-k="${esc(room.key)}" title="${tr('왼쪽 목록 「고정 방」에 고정하거나 해제')}">${icon('pin')}<span>${tr(r.pinned ? '고정 해제' : '고정')}</span></button>`}
    ${room.jira && S.cfg.jiraSite ? jiraHtml(room.jira) : ''}
-   ${stalled(room) ? `<button class="ghost" data-act="launch" title="에이전트 창이 꺼져 있습니다. 같은 폴더에서 다시 띄웁니다">${icon('play')}<span>멈춤 — 다시 띄우기</span></button>` : ''}
+   ${stalled(room) ? `<button class="ghost" data-act="launch" title="${tr('에이전트 창이 꺼져 있습니다. 같은 폴더에서 다시 띄웁니다')}">${icon('play')}<span>${tr('멈춤 — 다시 띄우기')}</span></button>` : ''}
    ${!room.fixed && room.source !== 'example' && !['running', 'leaving', 'requested'].includes((room.agent || {}).state) ? (tmuxMode()
-     ? `<button class="ghost" data-act="launch" title="이 방 전용 담당 에이전트를 바로 띄웁니다">${icon('play')}<span>에이전트 만들기</span></button>`
-     : `<button class="ghost" data-act="launch" title="master 방에 생성 요청을 올립니다(${esc(S.cfg.master)}가 규칙 확인 뒤 띄움)">${icon('play')}<span>에이전트 생성 요청</span></button>`) : ''}
-   ${!room.fixed ? `<button class="ghost" data-act="openLeave" title="채팅방 나가기 및 에이전트 세션 정리">${icon('power')}<span>채팅방 나가기</span></button>` : ''}
-   <button class="x" data-act="toggle" data-p="chat" title="채팅방 창 닫기">${icon('x')}</button></div>`;
+     ? `<button class="ghost" data-act="launch" title="${tr('이 방 전용 담당 에이전트를 바로 띄웁니다')}">${icon('play')}<span>${tr('에이전트 만들기')}</span></button>`
+     : `<button class="ghost" data-act="launch" title="${tr('master 방에 생성 요청을 올립니다({m}가 규칙 확인 뒤 띄움)', {m: esc(S.cfg.master)})}">${icon('play')}<span>${tr('에이전트 생성 요청')}</span></button>`) : ''}
+   ${!room.fixed ? `<button class="ghost" data-act="openLeave" title="${tr('채팅방 나가기 및 에이전트 세션 정리')}">${icon('power')}<span>${tr('채팅방 나가기')}</span></button>` : ''}
+   <button class="x" data-act="toggle" data-p="chat" title="${tr('채팅방 창 닫기')}">${icon('x')}</button></div>`;
   renderWatch(room.watchers);
   if (pend.length) {
     ban.classList.remove('hidden');
-    $('bannerText').textContent = (pend.length > 1 ? `(${pend.length}건) ` : '') + (pend[0].title || pend[0].text || '').slice(0, 140);
+    $('bannerText').textContent = (pend.length > 1 ? tr('({n}건) ', {n: pend.length}) : '') + (pend[0].title || pend[0].text || '').slice(0, 140);
   } else ban.classList.add('hidden');
   const LIMIT = 300;
   const list = S.showAll ? S.msgs : S.msgs.slice(-LIMIT);
   const more = S.msgs.length - list.length;
   const dg = decGroups(), byId = Object.fromEntries(S.msgs.map(m => [m.id, m]));
   const ordered = list.map(m => byId[dg.slot[m.id]] || m); // 묶음 안은 올린 순서(파일 순서)로
-  box.innerHTML = (more > 0 ? `<button class="more" data-act="showAll">이전 메시지 ${more}개 더 보기</button>` : '') + ordered.map(m => msgHtml(m, dg.of[m.id])).join('') + S.typing.map(typingHtml).join('');
+  box.innerHTML = (more > 0 ? `<button class="more" data-act="showAll">${tr('이전 메시지 {n}개 더 보기', {n: more})}</button>` : '') + ordered.map(m => msgHtml(m, dg.of[m.id])).join('') + S.typing.map(typingHtml).join('');
   renderReply();
   czRender();
   markHits();
@@ -224,15 +349,15 @@ const JIRA_ITEMS = () => [['inprogress', 'In Progress'], ['done', 'Done'], ['pen
 function jiraHtml(key) {
   const J = S.jira.key === key ? S.jira : {open: false}, inf = J.info;
   const st = inf && inf.status;
-  const head = !inf ? '상태 불러오는 중…' : inf.error ? '상태를 불러오지 못했습니다' : !inf.configured ? 'Jira 토큰 필요 — 상태 바꾸기 불가' : '지금 상태: ' + st.name;
+  const head = !inf ? tr('상태 불러오는 중…') : inf.error ? tr('상태를 불러오지 못했습니다') : !inf.configured ? tr('Jira 토큰 필요 — 상태 바꾸기 불가') : tr('지금 상태: ') + st.name;
   const menu = J.open ? `<div class="jmenu">
     <div class="jm-h">${esc(head)}</div>
-    ${S.cfg.jiraSite ? `<a class="jm-i" href="${esc(S.cfg.jiraSite)}/browse/${esc(key)}" target="_blank" rel="noopener" data-act="jiraClose">${icon('file')}Jira로 가기</a>` : ''}
+    ${S.cfg.jiraSite ? `<a class="jm-i" href="${esc(S.cfg.jiraSite)}/browse/${esc(key)}" target="_blank" rel="noopener" data-act="jiraClose">${icon('file')}${tr('Jira로 가기')}</a>` : ''}
     <div class="jm-sep"></div>
     ${JIRA_ITEMS().map(([v, n, id]) => { const cur = st && st.id === id;
       return `<button class="jm-i ${cur ? 'cur' : ''}" data-act="jiraSet" data-to="${v}" ${J.busy || cur ? 'disabled' : ''}>${cur ? icon('check') : '<i class="jm-sp"></i>'}${n}</button>`; }).join('')}
   </div>` : '';
-  return `<div class="jwrap"><button class="ghost ${J.open ? 'on' : ''}" data-act="jiraMenu" title="Jira로 가기·상태 바꾸기">Jira${st ? ' · ' + esc(st.name) : ''} ▾</button>${menu}</div>`;
+  return `<div class="jwrap"><button class="ghost ${J.open ? 'on' : ''}" data-act="jiraMenu" title="${tr('Jira로 가기·상태 바꾸기')}">Jira${st ? ' · ' + esc(st.name) : ''} ▾</button>${menu}</div>`;
 }
 async function jiraMenu() {
   const key = S.room && S.room.jira; if (!key) return;
@@ -244,17 +369,17 @@ async function jiraMenu() {
 }
 async function jiraSet(to) {
   const key = S.jira.key, name = (JIRA_ITEMS().find(x => x[0] === to) || [])[1];
-  if (S.jira.info && S.jira.info.configured === false) return toast('Jira 토큰 필요 — ~/.config/agenttalk/jira.env 에 토큰을 넣어 주세요.');
+  if (S.jira.info && S.jira.info.configured === false) return toast(tr('Jira 토큰 필요 — ~/.config/agenttalk/jira.env 에 토큰을 넣어 주세요.'));
   S.jira.busy = true; renderChat(false);
   try {
     const j = await api(`/api/jira/${enc(key)}/transition`, {to});
-    if (j.dryRun) toast(`[${key}] (시험) ${j.transition.name} 로 바꿀 수 있습니다 — 실제로 바꾸지 않음`);
-    else { S.jira.info = Object.assign({}, S.jira.info, {status: j.status}); toast(`[${key}] Jira 상태를 ${j.status.name}(으)로 바꿨습니다.`); }
+    if (j.dryRun) toast(tr('[{k}] (시험) {s} 로 바꿀 수 있습니다 — 실제로 바꾸지 않음', {k: key, s: j.transition.name}));
+    else { S.jira.info = Object.assign({}, S.jira.info, {status: j.status}); toast(tr('[{k}] Jira 상태를 {s}(으)로 바꿨습니다.', {k: key, s: j.status.name})); }
     if (to === 'done' && !j.dryRun && S.room && !S.room.fixed && S.active === key) { $('doneTitle').textContent = `[${key}] ${S.room.title}`; $('doneModal').classList.remove('hidden'); }
     S.jira.open = false;
   } catch (e) {
-    toast(e.message === 'jira_token_missing' ? 'Jira 토큰 필요 — ~/.config/agenttalk/jira.env 에 토큰을 넣어 주세요.'
-      : e.message === 'no_transition' ? `[${key}] 지금 상태에서 ${name}(으)로 바꿀 수 없습니다.` : 'Jira 상태 바꾸기 실패: ' + e.message);
+    toast(e.message === 'jira_token_missing' ? tr('Jira 토큰 필요 — ~/.config/agenttalk/jira.env 에 토큰을 넣어 주세요.')
+      : e.message === 'no_transition' ? tr('[{k}] 지금 상태에서 {s}(으)로 바꿀 수 없습니다.', {k: key, s: name}) : tr('Jira 상태 바꾸기 실패: ') + e.message);
   }
   S.jira.busy = false; renderChat(false);
 }
@@ -446,7 +571,7 @@ function richText(t) {
 const isHtml = p => /\.html?$/i.test(p); // html 은 문서 칸에서 sandbox iframe(웹뷰)으로 연다(방 폴더 안만)
 function imgSrc(m, p) { return p.startsWith('att/') ? `/att/${enc(S.active)}/${p}` : p; }
 function docCards(m) {
-  return (m.docs || []).map(p => `<div class="doc" data-act="openDoc" data-path="${esc(p)}"><span class="di">${icon('file')}</span><span style="min-width:0"><b>${esc(p.split('/').pop())}</b><span>${esc(p)} · MD 뷰어에서 열기</span></span></div>`).join('')
+  return (m.docs || []).map(p => `<div class="doc" data-act="openDoc" data-path="${esc(p)}"><span class="di">${icon('file')}</span><span style="min-width:0"><b>${esc(p.split('/').pop())}</b><span>${esc(p)}${tr(' · MD 뷰어에서 열기')}</span></span></div>`).join('')
     + (m.link ? `<div class="doc"><span class="di">${icon('file')}</span><a class="lnk" href="${esc(m.link)}" target="_blank" rel="noopener" style="font-size:11px;word-break:break-all">${esc(m.link)}</a></div>` : '');
 }
 const fsize = n => n < 1024 ? n + 'B' : n < 1048576 ? (n / 1024).toFixed(1) + 'KB' : (n / 1048576).toFixed(1) + 'MB';
@@ -455,32 +580,32 @@ function filesHtml(m) {
   return (m.files || []).map(f => {
     const url = `/att/${enc(S.active)}/files/${enc(f.path.slice(6))}`;
     const md = (/\.md$/i.test(f.name) || isHtml(f.name)) && dir;
-    return `<div class="doc fcard" ${md ? `data-act="openDoc" data-path="${esc(dir + '/' + f.path)}" title="문서 칸에서 열기"` : ''}><span class="di">${icon('clip')}</span>
-     <span style="min-width:0;flex:1"><b>${esc(f.name)}</b><span>${esc(fsize(f.size || 0))}${md ? (isHtml(f.name) ? ' · 누르면 웹뷰' : ' · 누르면 MD 뷰어') : ''}</span></span>
-     <span class="fact">${md ? '' : `<a href="${url}" target="_blank" rel="noopener" title="새 탭에서 열기">열기</a>`}<a href="${url}?dl=1" download="${esc(f.name)}" title="내려받기">${icon('down')}</a></span></div>`;
+    return `<div class="doc fcard" ${md ? `data-act="openDoc" data-path="${esc(dir + '/' + f.path)}" title="${tr('문서 칸에서 열기')}"` : ''}><span class="di">${icon('clip')}</span>
+     <span style="min-width:0;flex:1"><b>${esc(f.name)}</b><span>${esc(fsize(f.size || 0))}${md ? tr(isHtml(f.name) ? ' · 누르면 웹뷰' : ' · 누르면 MD 뷰어') : ''}</span></span>
+     <span class="fact">${md ? '' : `<a href="${url}" target="_blank" rel="noopener" title="${tr('새 탭에서 열기')}">${tr('열기')}</a>`}<a href="${url}?dl=1" download="${esc(f.name)}" title="${tr('내려받기')}">${icon('down')}</a></span></div>`;
   }).join('');
 }
 function imgsHtml(m) {
   const all = (m.images || []).map(p => imgSrc(m, p)).concat(m.imageUrls || []);
-  return all.length ? `<div class="imgs">${all.map(s => `<img src="${esc(s)}" alt="첨부 이미지" data-act="zoom">`).join('')}</div>` : '';
+  return all.length ? `<div class="imgs">${all.map(s => `<img src="${esc(s)}" alt="${tr('첨부 이미지')}" data-act="zoom">`).join('')}</div>` : '';
 }
 function quoteHtml(m) {
   if (!m.quote) return '';
   const q = m.quote;
-  return `<div class="quote" data-act="jump" data-id="${esc(q.id)}" title="클릭하여 원본 메시지로 이동">${q.image ? `<img src="${esc(imgSrc(m, q.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} ${esc(q.role === 'user' ? '나' : q.from)}에게 답장</div><div class="qt">${esc(q.text)}</div></div></div>`;
+  return `<div class="quote" data-act="jump" data-id="${esc(q.id)}" title="${tr('클릭하여 원본 메시지로 이동')}">${q.image ? `<img src="${esc(imgSrc(m, q.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} ${tr('{who}에게 답장', {who: esc(q.role === 'user' ? tr('나') : q.from)})}</div><div class="qt">${esc(q.text)}</div></div></div>`;
 }
 const TYPE_LABEL = {REPORT: '보고', QUESTION: '질문', DECISION: '결정 요청', TEXT: ''};
 function msgHtml(m, g) {
   const id = esc(m.id);
-  if (m.kind === 'stop') return `<div class="sys stopped" id="msg-${id}" data-act="jump" data-id="${esc(m.stopRef || '')}" title="클릭하여 원본 메시지로 이동">${icon('x')} 중단됨 · ${esc(hm(m.ts))}</div>`;
+  if (m.kind === 'stop') return `<div class="sys stopped" id="msg-${id}" data-act="jump" data-id="${esc(m.stopRef || '')}" title="${tr('클릭하여 원본 메시지로 이동')}">${icon('x')} ${tr('중단됨')} · ${esc(hm(m.ts))}</div>`;
   if (m.role === 'system') return `<div class="sys" id="msg-${id}">${esc(m.text)}${docCards(m)}</div>`;
-  const repBtn = `<button class="rep" data-act="reply" data-id="${id}" title="이 메시지에 답장하기">${icon('reply')}답장</button>`;
+  const repBtn = `<button class="rep" data-act="reply" data-id="${id}" title="${tr('이 메시지에 답장하기')}">${icon('reply')}${tr('답장')}</button>`;
   const time = `<span class="time">${esc(hm(m.ts))}</span>`;
   if (m.role === 'user') {
     return `<div class="msg me" id="msg-${id}"><div class="col"><div class="tline">${'<div class="bubble b-user">' + quoteHtml(m) + richText(m.text) + imgsHtml(m) + filesHtml(m) + docCards(m) + '</div>'}<span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">${repBtn}${time}</span></div></div></div>`;
   }
-  const lbl = m.type === 'QUESTION' && m.badge === 'todo' ? '할 것' : m.type === 'DECISION' && m.badge === 'check' ? '확인 요청' : TYPE_LABEL[m.type];
-  const nm = `<div class="nm">${esc(m.from)}${lbl ? `<span class="typ ${m.type === 'QUESTION' ? 'q' : ''}">${lbl}</span>` : ''}${m.stage ? `<span class="stage">${esc(m.stage)}</span>` : ''}${m.done ? '<span class="stage">완료</span>' : ''}</div>`;
+  const lbl = tr(m.type === 'QUESTION' && m.badge === 'todo' ? '할 것' : m.type === 'DECISION' && m.badge === 'check' ? '확인 요청' : TYPE_LABEL[m.type] || '');
+  const nm = `<div class="nm">${esc(m.from)}${lbl ? `<span class="typ ${m.type === 'QUESTION' ? 'q' : ''}">${lbl}</span>` : ''}${m.stage ? `<span class="stage">${esc(m.stage)}</span>` : ''}${m.done ? `<span class="stage">${tr('완료')}</span>` : ''}</div>`;
   let body;
   if (m.type === 'DECISION') body = decisionHtml(m, g);
   else {
@@ -491,10 +616,10 @@ function msgHtml(m, g) {
 }
 // 에이전트가 사용자 글을 받아 답을 쓰는 동안(watch 가 기록, 답 post 시 해제) 보이는 자리 말풍선
 function typingHtml(t) {
-  const q = `<div class="quote" data-act="jump" data-id="${esc(t.id)}" title="클릭하여 원본 메시지로 이동">${t.image ? `<img src="${esc(imgSrc(t, t.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} 나에게 답장</div><div class="qt">${esc(t.text)}</div></div></div>`;
+  const q = `<div class="quote" data-act="jump" data-id="${esc(t.id)}" title="${tr('클릭하여 원본 메시지로 이동')}">${t.image ? `<img src="${esc(imgSrc(t, t.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} ${tr('{who}에게 답장', {who: tr('나')})}</div><div class="qt">${esc(t.text)}</div></div></div>`;
   return `<div class="msg typing-msg" id="typing-${esc(t.id)}"><div class="who">${esc((t.agent || '?').replace(/^[A-Z][A-Z0-9]+-(?=\d)/, '').slice(0, 4))}</div><div class="col">
-   <div class="nm">@${esc(t.agent)}<span class="tyl">${icon('reply')} 답장 입력중</span></div>
-   <div class="tline"><div class="bubble b-agent b-typing">${q}<div class="tydots"><i></i><i></i><i></i><span>답변을 작성하고 있습니다…</span></div></div><button class="ty-stop" data-act="stopTyping" data-id="${esc(t.id)}" title="이 답변 작업 중단">${icon('x')}</button></div></div></div>`;
+   <div class="nm">@${esc(t.agent)}<span class="tyl">${icon('reply')} ${tr('답장 입력중')}</span></div>
+   <div class="tline"><div class="bubble b-agent b-typing">${q}<div class="tydots"><i></i><i></i><i></i><span>${tr('답변을 작성하고 있습니다…')}</span></div></div><button class="ty-stop" data-act="stopTyping" data-id="${esc(t.id)}" title="${tr('이 답변 작업 중단')}">${icon('x')}</button></div></div></div>`;
 }
 // ---------- 결정 카드 묶음: 같은 보낸 사람이 2분 안에 연달아 올린 결정 카드는 한 장 크기로 1/N 넘겨 보기 ----------
 const DG_GAP = 120e3;
@@ -539,21 +664,21 @@ function dgPage(key, d) {
 }
 function dgNavHtml(g, id) {
   const i = g.ids.indexOf(id), n = g.ids.length, k = esc(g.key);
-  return `<span class="dn-t">${i + 1} / ${n}${g.done ? ` · 답함 ${g.done}` : ''}</span><span class="dnav"><button data-act="dpage" data-g="${k}" data-d="-1" title="이전 결정 (←)" aria-label="이전 결정">‹</button><button data-act="dpage" data-g="${k}" data-d="1" title="다음 결정 (→)" aria-label="다음 결정">›</button></span>`;
+  return `<span class="dn-t">${i + 1} / ${n}${g.done ? tr(' · 답함 {n}', {n: g.done}) : ''}</span><span class="dnav"><button data-act="dpage" data-g="${k}" data-d="-1" title="${tr('이전 결정 (←)')}" aria-label="${tr('이전 결정')}">‹</button><button data-act="dpage" data-g="${k}" data-d="1" title="${tr('다음 결정 (→)')}" aria-label="${tr('다음 결정')}">›</button></span>`;
 }
 // 시안의 번호 탭: 답한 카드 = 번호+✓(연한 색), 지금 카드 = 번호. 제목(진한 색), 안 답한 카드 = 번호(회색)
 function dgTabsHtml(g, id) {
   return `<div class="dtabs">${g.msgs.map((m, i) => {
     const cur = m.id === id, done = m.status !== 'PENDING';
     const t = cur ? `${i + 1}. ${esc((m.title || m.text || '').split('\n')[0])}` : `${i + 1}${done ? ` ${icon('check')}` : ''}`;
-    return `<button class="dtab ${cur ? 'cur' : ''} ${done ? 'done' : ''}" data-act="dgo" data-g="${esc(g.key)}" data-id="${esc(m.id)}" title="${esc(m.title || '')}${done ? ' (답함)' : ''}">${t}${cur && done ? ` ${icon('check')}` : ''}</button>`;
+    return `<button class="dtab ${cur ? 'cur' : ''} ${done ? 'done' : ''}" data-act="dgo" data-g="${esc(g.key)}" data-id="${esc(m.id)}" title="${esc(m.title || '')}${done ? tr(' (답함)') : ''}">${t}${cur && done ? ` ${icon('check')}` : ''}</button>`;
   }).join('')}</div>`;
 }
 // 시안 아래 줄: 「권장안으로 나머지 모두 선택」(두 번 눌러 확정) · 「다음 안건 →」
 function dgFootHtml(g) {
   const k = esc(g.key), n = g.bulk.length, arm = S.dbulk && S.dbulk.key === g.key;
-  return `<div class="dfoot">${n ? `<button class="dbulk ${arm ? 'arm' : ''}" data-act="dbulk" data-g="${k}">${arm ? `${n}장 권장안으로 선택 — 한 번 더 누르면 확정` : '권장안으로 나머지 모두 선택'}</button>` : '<span></span>'}
-    <button class="btn acc dnext" data-act="dpage" data-g="${k}" data-d="1">다음 안건 →</button></div>`;
+  return `<div class="dfoot">${n ? `<button class="dbulk ${arm ? 'arm' : ''}" data-act="dbulk" data-g="${k}">${arm ? tr('{n}장 권장안으로 선택 — 한 번 더 누르면 확정', {n}) : tr('권장안으로 나머지 모두 선택')}</button>` : '<span></span>'}
+    <button class="btn acc dnext" data-act="dpage" data-g="${k}" data-d="1">${tr('다음 안건 →')}</button></div>`;
 }
 // 1번째 클릭: 확정 대기(8초), 2번째 클릭: 권장안이 있는 미답 카드만 한 장씩 기존 resolve API 로 승인
 let dbulkTimer;
@@ -574,17 +699,17 @@ async function dgBulk(key) {
   }
   const left = g.msgs.filter(m => m.status === 'PENDING' && !g.bulk.includes(m.id));
   S.dcur[key] = left.length ? left[0].id : S.dcur[key];
-  toast(`[${S.active}] 권장안으로 ${ok}장 결정 완료` + (fail ? ` · 실패 ${fail}장` : '') + (left.length ? ` — 권장안 없는 ${left.length}장은 남겨 둠` : ''));
+  toast(tr('[{k}] 권장안으로 {n}장 결정 완료', {k: S.active, n: ok}) + (fail ? tr(' · 실패 {n}장', {n: fail}) : '') + (left.length ? tr(' — 권장안 없는 {n}장은 남겨 둠', {n: left.length}) : ''));
   S.msgsSig = ''; await loadMsgs(false); loadRooms();
 }
 function dgBulkLabel(key, n) {
   const arm = S.dbulk && S.dbulk.key === key;
-  document.querySelectorAll(`#msgs .dgm[data-g="${CSS.escape(key)}"] .dbulk`).forEach(b => { b.classList.toggle('arm', !!arm); b.textContent = arm ? `${n}장 권장안으로 선택 — 한 번 더 누르면 확정` : '권장안으로 나머지 모두 선택'; });
+  document.querySelectorAll(`#msgs .dgm[data-g="${CSS.escape(key)}"] .dbulk`).forEach(b => { b.classList.toggle('arm', !!arm); b.textContent = arm ? tr('{n}장 권장안으로 선택 — 한 번 더 누르면 확정', {n}) : tr('권장안으로 나머지 모두 선택'); });
 }
 function decisionHtml(m, g) {
   const pend = m.status === 'PENDING';
   const res = m.resolution || {};
-  const resTxt = {APPROVED: '승인됨', REJECTED: '반려됨', DISMISSED: '삭제됨', CLOSED: '닫힘'}[m.status] || '';
+  const resTxt = tr({APPROVED: '승인됨', REJECTED: '반려됨', DISMISSED: '삭제됨', CLOSED: '닫힘'}[m.status] || '');
   const opts = m.options || [];
   const multi = !!m.multi && opts.length > 0;
   const sel = S.msel[m.id] || new Set();
@@ -594,17 +719,17 @@ function decisionHtml(m, g) {
     const same = !o.label || o.label.trim() === String(o.key).trim();  // 라벨만 준 선택지: 한 번만 표시
     const act = !pend ? 'disabled' : multi ? `data-act="toggleOpt" data-id="${esc(m.id)}" data-c="${esc(o.key)}" aria-pressed="${on}"` : `data-act="choose" data-id="${esc(m.id)}" data-c="${esc(o.key)}"`;
     return `<button class="opt ${o.recommended ? 'rec' : ''} ${on ? 'on' : ''}" ${act} style="${chosen ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">
-      ${multi && pend ? `<span class="cb">${on ? icon('check') : ''}</span>` : ''}${same ? (chosen ? `<span class="ok">${icon('check')}</span>` : '') : `<span class="ok">${chosen ? icon('check') : esc(o.key)}</span>`}<span class="ob">${same ? `<span class="okt">${esc(o.key)}</span>` : `<span>${esc(o.label)}</span>`}${o.recommended ? '<span class="rb">권장</span>' : ''}${o.why ? `<span class="why">${esc(o.why)}</span>` : ''}</span></button>`;
+      ${multi && pend ? `<span class="cb">${on ? icon('check') : ''}</span>` : ''}${same ? (chosen ? `<span class="ok">${icon('check')}</span>` : '') : `<span class="ok">${chosen ? icon('check') : esc(o.key)}</span>`}<span class="ob">${same ? `<span class="okt">${esc(o.key)}</span>` : `<span>${esc(o.label)}</span>`}${o.recommended ? `<span class="rb">${tr('권장')}</span>` : ''}${o.why ? `<span class="why">${esc(o.why)}</span>` : ''}</span></button>`;
   }).join('');
-  const actions = pend ? `<div class="dact"><input type="text" placeholder="메모(선택) — 반려 사유 등" data-note="${esc(m.id)}">
-     ${multi ? `<button class="btn acc" data-act="submitMulti" data-id="${esc(m.id)}" ${sel.size ? '' : 'disabled'}>${icon('check')}제출</button>` : opts.length ? '' : `<button class="btn acc" data-act="approve" data-id="${esc(m.id)}">${icon('check')}승인</button>`}
-     <button class="btn line" data-act="reject" data-id="${esc(m.id)}">${m.badge === 'check' ? '고칠 곳 있음' : '반려'}</button></div>` : '';
+  const actions = pend ? `<div class="dact"><input type="text" placeholder="${tr('메모(선택) — 반려 사유 등')}" data-note="${esc(m.id)}">
+     ${multi ? `<button class="btn acc" data-act="submitMulti" data-id="${esc(m.id)}" ${sel.size ? '' : 'disabled'}>${icon('check')}${tr('제출')}</button>` : opts.length ? '' : `<button class="btn acc" data-act="approve" data-id="${esc(m.id)}">${icon('check')}${tr('승인')}</button>`}
+     <button class="btn line" data-act="reject" data-id="${esc(m.id)}">${tr(m.badge === 'check' ? '고칠 곳 있음' : '반려')}</button></div>` : '';
   return `<div class="dcard ${pend ? '' : 'done'}">
-    <div class="dh">${icon(pend ? 'alert' : 'check')} <span class="dh-t">${pend ? (m.badge === 'check' ? '확인 요청 · 대기' : '결정 요청 · 대기') + (multi ? ' · 여러 개 선택 가능' : '') : esc(resTxt) + (res.ts ? ' · ' + esc(hm(res.ts)) : '')}</span>${g ? dgNavHtml(g, m.id) : ''}</div>
+    <div class="dh">${icon(pend ? 'alert' : 'check')} <span class="dh-t">${pend ? tr(m.badge === 'check' ? '확인 요청 · 대기' : '결정 요청 · 대기') + (multi ? tr(' · 여러 개 선택 가능') : '') : esc(resTxt) + (res.ts ? ' · ' + esc(hm(res.ts)) : '')}</span>${g ? dgNavHtml(g, m.id) : ''}</div>
     ${g ? dgTabsHtml(g, m.id) : ''}
     <div class="db">${quoteHtml(m)}${m.title ? `<h4>${esc(m.title)}</h4>` : ''}${m.text ? `<p>${richText(m.text)}</p>` : ''}${imgsHtml(m)}${filesHtml(m)}${docCards(m)}</div>
     ${opts.length ? `<div class="opts">${optHtml}</div>` : ''}${actions}
-    ${!pend && res.note ? `<div class="dres">메모: ${esc(res.note)}</div>` : ''}${g ? dgFootHtml(g) : ''}</div>`;
+    ${!pend && res.note ? `<div class="dres">${tr('메모: ')}${esc(res.note)}</div>` : ''}${g ? dgFootHtml(g) : ''}</div>`;
 }
 
 function toggleOpt(id, key) {
@@ -631,8 +756,8 @@ async function resolve(id, result, choice, choices) {
       S.dcur[g.key] = nx || id;
     }
     const left = S.msgs.filter(m => m.type === 'DECISION' && m.status === 'PENDING' && m.id !== id).length;
-    toast((result === 'APPROVED' ? `[${S.active}] 결정 완료` : `[${S.active}] 반려를 보냈습니다`) + (left ? ` — 남은 결정 ${left}건` : ' — 목록 상단 고정이 해제되었습니다.'));
-  } catch (e) { toast(e.message === 'already_resolved' ? '이미 처리된 결정입니다.' : '처리 실패: ' + e.message); }
+    toast(tr(result === 'APPROVED' ? '[{k}] 결정 완료' : '[{k}] 반려를 보냈습니다', {k: S.active}) + (left ? tr(' — 남은 결정 {n}건', {n: left}) : tr(' — 목록 상단 고정이 해제되었습니다.')));
+  } catch (e) { toast(e.message === 'already_resolved' ? tr('이미 처리된 결정입니다.') : tr('처리 실패: ') + e.message); }
   S.msgsSig = ''; await loadMsgs(false); loadRooms();
 }
 
@@ -641,7 +766,7 @@ function jump(id) {
   if (g && S.dcur[g.key] !== id) { S.dcur[g.key] = id; renderChat(false); }
   let el = $('msg-' + id);
   if (!el && !S.showAll) { S.showAll = true; renderChat(false); el = $('msg-' + id); }
-  if (!el) return toast('원본 메시지를 찾을 수 없습니다.');
+  if (!el) return toast(tr('원본 메시지를 찾을 수 없습니다.'));
   el.scrollIntoView({behavior: 'smooth', block: 'center'});
   el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
 }
@@ -650,14 +775,14 @@ function jump(id) {
 function startReply(id) {
   const m = S.msgs.find(x => x.id === id);
   if (!m) return;
-  S.replyTo = {id, who: m.role === 'user' ? '나' : m.from, text: m.type === 'DECISION' ? '[결정요청] ' + (m.title || m.text) : (m.text || (m.images && m.images.length ? '📷 첨부 이미지' : '📎 ' + (m.files || []).map(f => f.name).join(', '))), image: (m.images || [])[0] ? imgSrc(m, m.images[0]) : null};
+  S.replyTo = {id, who: m.role === 'user' ? tr('나') : m.from, text: m.type === 'DECISION' ? tr('[결정요청] {t}', {t: m.title || m.text}) : (m.text || (m.images && m.images.length ? tr('📷 첨부 이미지') : '📎 ' + (m.files || []).map(f => f.name).join(', '))), image: (m.images || [])[0] ? imgSrc(m, m.images[0]) : null};
   renderReply(); saveDraft(); $('chatInput').focus();
 }
 function renderReply() {
   const b = $('replyBar');
   if (!S.replyTo) return b.classList.add('hidden');
   b.classList.remove('hidden');
-  $('replyWho').textContent = `@${S.replyTo.who}에게 답장`;
+  $('replyWho').textContent = tr('@{who}에게 답장', {who: S.replyTo.who});
   $('replyText').textContent = S.replyTo.text.slice(0, 200);
   const t = $('replyThumb');
   if (S.replyTo.image) { t.src = S.replyTo.image; t.classList.remove('hidden'); } else t.classList.add('hidden');
@@ -666,25 +791,25 @@ function renderImgs() {
   const b = $('imgBar');
   if (!S.pending.length && !S.files.length) return b.classList.add('hidden');
   b.classList.remove('hidden');
-  const n = [S.pending.length ? `사진 ${S.pending.length}장` : '', S.files.length ? `파일 ${S.files.length}개` : ''].filter(Boolean).join(' · ');
-  b.innerHTML = S.pending.map((p, i) => `<div class="thumb"><img src="${p.data}" alt="${esc(p.name)}" title="${esc(p.name)}"><button data-act="rmImg" data-i="${i}" title="이 사진 빼기">×</button></div>`).join('')
-    + S.files.map((f, i) => `<div class="fchip" title="${esc(f.name)}">${icon('clip')}<span class="fn">${esc(f.name)}</span><span class="fs">${esc(fsize(f.size))}</span><button data-act="rmFile" data-i="${i}" title="이 파일 빼기">×</button></div>`).join('')
-    + `<span class="hint">${n} · 전송 시 에이전트에게 함께 전달됩니다.</span>`;
+  const n = [S.pending.length ? tr('사진 {n}장', {n: S.pending.length}) : '', S.files.length ? tr('파일 {n}개', {n: S.files.length}) : ''].filter(Boolean).join(' · ');
+  b.innerHTML = S.pending.map((p, i) => `<div class="thumb"><img src="${p.data}" alt="${esc(p.name)}" title="${esc(p.name)}"><button data-act="rmImg" data-i="${i}" title="${tr('이 사진 빼기')}">×</button></div>`).join('')
+    + S.files.map((f, i) => `<div class="fchip" title="${esc(f.name)}">${icon('clip')}<span class="fn">${esc(f.name)}</span><span class="fs">${esc(fsize(f.size))}</span><button data-act="rmFile" data-i="${i}" title="${tr('이 파일 빼기')}">×</button></div>`).join('')
+    + `<span class="hint">${n}${tr(' · 전송 시 에이전트에게 함께 전달됩니다.')}</span>`;
 }
 // 사진(png·jpg·gif·webp, 10MB 이하)은 사진으로, 나머지는 일반 파일로 첨부
 function addAny(file, name) {
   if (/^image\/(png|jpeg|gif|webp)$/.test(file.type) && file.size <= 10 * 1024 * 1024) return addFile(file, name);
   name = name || file.name || 'file';
-  if (file.size > 20 * 1024 * 1024) return toast(`20MB가 넘어 첨부할 수 없습니다: ${name} (${fsize(file.size)})`);
-  if (S.files.length >= 6) return toast('파일은 한 번에 6개까지입니다.');
+  if (file.size > 20 * 1024 * 1024) return toast(tr('20MB가 넘어 첨부할 수 없습니다: {name} ({size})', {name, size: fsize(file.size)}));
+  if (S.files.length >= 6) return toast(tr('파일은 한 번에 6개까지입니다.'));
   const rd = new FileReader();
   rd.onload = () => { S.files.push({name, size: file.size, data: String(rd.result).split(',')[1] || ''}); renderImgs(); saveDraft(); };
   rd.readAsDataURL(file);
 }
 function addFile(file, name) {
-  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return toast('png·jpg·gif·webp 사진만 첨부할 수 있습니다.');
-  if (file.size > 10 * 1024 * 1024) return toast('사진 한 장은 10MB까지입니다.');
-  if (S.pending.length >= 6) return toast('사진은 한 번에 6장까지입니다.');
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return toast(tr('png·jpg·gif·webp 사진만 첨부할 수 있습니다.'));
+  if (file.size > 10 * 1024 * 1024) return toast(tr('사진 한 장은 10MB까지입니다.'));
+  if (S.pending.length >= 6) return toast(tr('사진은 한 번에 6장까지입니다.'));
   const rd = new FileReader();
   rd.onload = () => { S.pending.push({name: name || file.name || 'image.png', data: rd.result}); renderImgs(); saveDraft(); };
   rd.readAsDataURL(file);
@@ -692,10 +817,10 @@ function addFile(file, name) {
 async function latestShot() {
   try {
     const r = await fetch('/api/capture/latest', {cache: 'no-store'});
-    if (!r.ok) return toast('바탕화면에 스크린샷이 없습니다.');
-    addFile(await r.blob(), '최근 캡처');
-    toast('최근 캡처를 첨부했습니다.');
-  } catch (e) { toast('캡처를 가져오지 못했습니다.'); }
+    if (!r.ok) return toast(tr('바탕화면에 스크린샷이 없습니다.'));
+    addFile(await r.blob(), tr('최근 캡처'));
+    toast(tr('최근 캡처를 첨부했습니다.'));
+  } catch (e) { toast(tr('캡처를 가져오지 못했습니다.')); }
 }
 let sending = false;
 async function send() {
@@ -711,19 +836,19 @@ async function send() {
     clearTimeout(draftTimer); clearDraft(key);
     if (S.active === key) { inp.value = ''; S.pending = []; S.files = []; S.replyTo = null; renderImgs(); renderReply(); S.msgsSig = ''; await loadMsgs(true); }
     loadRooms();
-  } catch (e) { toast('전송 실패: ' + ({file_too_big: '20MB가 넘는 파일이 있습니다.', bad_file: '파일을 읽지 못했습니다.', bad_size: '첨부 전체 크기가 너무 큽니다.', image_too_big: '사진 한 장은 10MB까지입니다.'}[e.message] || e.message)); }
+  } catch (e) { const em = {file_too_big: '20MB가 넘는 파일이 있습니다.', bad_file: '파일을 읽지 못했습니다.', bad_size: '첨부 전체 크기가 너무 큽니다.', image_too_big: '사진 한 장은 10MB까지입니다.'}[e.message]; toast(tr('전송 실패: ') + (em ? tr(em) : e.message)); }
   sending = false;
 }
 
 async function addTodo(key, text) {
-  if (!text) return toast('「/todo 내용」처럼 내용을 함께 적어 주세요.');
+  if (!text) return toast(tr('「/todo 내용」처럼 내용을 함께 적어 주세요.'));
   sending = true;
   try {
     const r = await api('/api/todo', {text, room: key}); // 티켓 방이면 서버가 「[키] 」를 앞에 붙임
     if (S.active === key) { $('chatInput').value = ''; slashClose(); saveDraft(key); }
-    toast(`오늘 TODO(${r.date})에 추가했습니다.`);
+    toast(tr('오늘 TODO({d})에 추가했습니다.', {d: r.date}));
     loadDocs();
-  } catch (e) { toast('TODO 추가 실패: ' + e.message); }
+  } catch (e) { toast(tr('TODO 추가 실패: ') + e.message); }
   sending = false;
 }
 
@@ -763,20 +888,20 @@ function toggleDocPin(path) {
 function renderDocs() {
   const tabs = $('mdTabs'), body = $('mdBody');
   if (!S.docs.length) {
-    tabs.innerHTML = ''; $('mdMeta').textContent = '문서 없음'; S.docText = ''; S.docSig = ''; body.classList.remove('hview');
-    body.innerHTML = `<div class="empty">이 Task에서 생성된 .md 파일이 아직 없습니다.</div>`; return;
+    tabs.innerHTML = ''; $('mdMeta').textContent = tr('문서 없음'); S.docText = ''; S.docSig = ''; body.classList.remove('hview');
+    body.innerHTML = `<div class="empty">${tr('이 Task에서 생성된 .md 파일이 아직 없습니다.')}</div>`; return;
   }
-  const tab = (d, i) => `<button class="${i === S.docIdx ? 'on' : ''}${d.pin ? ' pin' : ''}${d.upin ? ' upin' : ''}" data-act="docTab" data-i="${i}" title="${esc(d.path)}${d.pin ? ' · 고정' : ''}">${d.pin ? icon('pin') : `<span class="dpin" data-act="docPin" data-path="${esc(d.path)}" title="${d.upin ? '고정 해제' : '맨 왼쪽에 고정'}">${icon('pin')}</span>`}<span class="dn">${esc(d.name)}</span></button>`;
+  const tab = (d, i) => `<button class="${i === S.docIdx ? 'on' : ''}${d.pin ? ' pin' : ''}${d.upin ? ' upin' : ''}" data-act="docTab" data-i="${i}" title="${esc(d.path)}${d.pin ? tr(' · 고정') : ''}">${d.pin ? icon('pin') : `<span class="dpin" data-act="docPin" data-path="${esc(d.path)}" title="${tr(d.upin ? '고정 해제' : '맨 왼쪽에 고정')}">${icon('pin')}</span>`}<span class="dn">${esc(docName(d.name))}</span></button>`;
   const np = S.docs.filter(d => d.pin || d.upin).length;
   tabs.innerHTML = (np ? `<div class="pins">${S.docs.slice(0, np).map(tab).join('')}</div>` : '') + S.docs.slice(np).map((d, i) => tab(d, i + np)).join('');
   const d = S.docs[S.docIdx];
   const sig = d.path + ':' + d.mtime + (d.missing ? ':none' : '');
-  $('mdMeta').textContent = d.path + (d.mtime ? ' · ' + hm(new Date(d.mtime * 1000).toISOString()) + ' 수정' : '');
+  $('mdMeta').textContent = d.path + (d.mtime ? tr(' · {t} 수정', {t: hm(new Date(d.mtime * 1000).toISOString())}) : '');
   if (sig === S.docSig) return;
   S.docSig = sig;
   if (d.missing) { // 오늘 TODO 파일이 아직 없음
     S.docText = ''; body.classList.remove('hview');
-    body.innerHTML = `<div class="empty">오늘 TODO가 아직 없습니다.<br>입력창에 <b>/todo 내용</b>을 보내면 여기에 추가됩니다.</div>`;
+    body.innerHTML = `<div class="empty">${tr('오늘 TODO가 아직 없습니다.<br>입력창에 <b>/todo 내용</b>을 보내면 여기에 추가됩니다.')}</div>`;
     if (S.mq.open) mdFind(false);
     return;
   }
@@ -804,7 +929,7 @@ function renderDocs() {
     setupTasks(body, t, d);
     body.scrollTop = 0;
     if (S.mq.open) mdFind(false);
-  }).catch(() => { body.innerHTML = `<div class="empty">문서를 열 수 없습니다: ${esc(d.path)}</div>`; });
+  }).catch(() => { body.innerHTML = `<div class="empty">${tr('문서를 열 수 없습니다: {p}', {p: esc(d.path)})}</div>`; });
 }
 // MD 체크박스: 누르면 md 의 [ ]↔[x] 저장(/api/doc/toggle). 줄 찾기는 server.py task_lines 와 같은 규칙(코드 블록 안 제외)
 const TASK_RE = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s|$))/, FENCE_RE = /^(?:\s*>)*\s{0,3}(```|~~~)/;
@@ -847,8 +972,8 @@ function setupTasks(body, text, d) {
         b.disabled = false;
       } catch (e) {
         b.checked = !on; b.disabled = false;
-        if (e.message === 'conflict') { toast('문서가 바뀌어 다시 불러옵니다.'); S.docSig = ''; renderDocs(); }
-        else toast('체크 저장 실패: ' + e.message);
+        if (e.message === 'conflict') { toast(tr('문서가 바뀌어 다시 불러옵니다.')); S.docSig = ''; renderDocs(); }
+        else toast(tr('체크 저장 실패: ') + e.message);
       }
     });
   });
@@ -917,13 +1042,13 @@ function openDoc(path) {
 async function openAdd() {
   $('newKey').value = ''; $('newTitle').value = '';
   const m = $('addModal'), t = tmuxMode();  // Orca 없이: 쉬운 말, 생략 가능한 칸(키·레포)은 숨김
-  m.querySelector('.mhead h3').textContent = t ? '새 일 추가' : '새 Task 추가 및 에이전트 방 개설';
-  m.querySelector('.mhead .sub').textContent = t ? '일 이름을 적으면 방이 열리고 담당 에이전트가 바로 일을 시작합니다.' : '등록 즉시 전용 티켓 에이전트 방과 task-plan.md가 생성됩니다.';
-  $('newTitle').previousElementSibling.innerHTML = (t ? '일 이름' : '작업 제목') + ' <span class="acc-t">*</span>';
-  $('newTitle').placeholder = t ? '예: 가족 여행 일정 짜기' : '예: 로그인 화면 문구 수정';
+  m.querySelector('.mhead h3').textContent = tr(t ? '새 일 추가' : '새 Task 추가 및 에이전트 방 개설');
+  m.querySelector('.mhead .sub').textContent = tr(t ? '일 이름을 적으면 방이 열리고 담당 에이전트가 바로 일을 시작합니다.' : '등록 즉시 전용 티켓 에이전트 방과 task-plan.md가 생성됩니다.');
+  $('newTitle').previousElementSibling.innerHTML = tr(t ? '일 이름' : '작업 제목') + ' <span class="acc-t">*</span>';
+  $('newTitle').placeholder = tr(t ? '예: 가족 여행 일정 짜기' : '예: 로그인 화면 문구 수정');
   $('newKey').closest('.fld').classList.toggle('hidden', t);
   $('newRepos').closest('.fld').classList.toggle('hidden', t);
-  m.querySelector('[data-act=confirmAdd]').lastChild.textContent = t ? ' 만들고 들어가기' : ' Task 생성 및 입장';
+  m.querySelector('[data-act=confirmAdd]').lastChild.textContent = tr(t ? ' 만들고 들어가기' : ' Task 생성 및 입장');
   m.classList.remove('hidden');
   setTimeout(() => $(t ? 'newTitle' : 'newKey').focus(), 50);
   if (!S.repos) { try { S.repos = (await api('/api/repos')).repos; } catch (e) { S.repos = []; } }
@@ -931,21 +1056,21 @@ async function openAdd() {
 }
 async function confirmAdd() {
   const key = $('newKey').value.trim().toUpperCase(), title = $('newTitle').value.trim();
-  if (!title) { toast(tmuxMode() ? '일 이름을 입력해 주세요.' : '작업 제목을 입력해 주세요.'); return $('newTitle').focus(); }
-  if (key && !/^[A-Z][A-Z0-9]+-\d+$/.test(key)) return toast('티켓 키 형식이 아닙니다(예: PROJ-123).');
+  if (!title) { toast(tr(tmuxMode() ? '일 이름을 입력해 주세요.' : '작업 제목을 입력해 주세요.')); return $('newTitle').focus(); }
+  if (key && !/^[A-Z][A-Z0-9]+-\d+$/.test(key)) return toast(tr('티켓 키 형식이 아닙니다(예: PROJ-123).'));
   const repos = [...document.querySelectorAll('#newRepos input:checked')].map(e => e.value);
   try {
     const j = await api('/api/rooms', {key, title, repos});
     $('addModal').classList.add('hidden');
     await loadRooms();
-    if (j.redirect) { await selectRoom(j.redirect); toast('티켓이 없어 master 방에서 먼저 논의합니다.'); }
-    else { await selectRoom(j.key); toast(j.existed ? `[${j.key}] 이미 있는 방으로 이동했습니다.` : j.launched ? `[${j.key}] 방을 열고 담당 에이전트를 띄우는 중입니다(10~20초).` : `[${j.key}] 방을 열었습니다. 에이전트 생성 요청을 master 방에 올렸습니다.`); }
-  } catch (e) { toast(e.message === 'tmux_missing' ? e.detail : '추가 실패: ' + e.message); }
+    if (j.redirect) { await selectRoom(j.redirect); toast(tr('티켓이 없어 master 방에서 먼저 논의합니다.')); }
+    else { await selectRoom(j.key); toast(tr(j.existed ? '[{k}] 이미 있는 방으로 이동했습니다.' : j.launched ? '[{k}] 방을 열고 담당 에이전트를 띄우는 중입니다(10~20초).' : '[{k}] 방을 열었습니다. 에이전트 생성 요청을 master 방에 올렸습니다.', {k: j.key})); }
+  } catch (e) { toast(e.message === 'tmux_missing' ? tr(e.detail) : tr('추가 실패: ') + e.message); }
 }
 function openLeave() {
   if (!S.room || S.room.fixed) return;
   $('leaveTitle').textContent = `[${S.room.key}] ${S.room.title}`;
-  if (tmuxMode()) $('leaveModal').querySelectorAll('.lv > div')[1].lastElementChild.innerHTML = '에이전트 작업 폴더는 <b>남겨 둠</b> — 만든 파일은 그대로';
+  if (tmuxMode()) $('leaveModal').querySelectorAll('.lv > div')[1].lastElementChild.innerHTML = tr('에이전트 작업 폴더는 <b>남겨 둠</b> — 만든 파일은 그대로');
   $('leaveModal').classList.remove('hidden');
 }
 async function confirmLeave() {
@@ -953,8 +1078,8 @@ async function confirmLeave() {
   $('leaveModal').classList.add('hidden');
   try {
     await api(`/api/rooms/${enc(key)}/leave`, {});
-    toast(`[${key}] 에이전트 종료와 보관을 진행합니다.`);
-  } catch (e) { toast('나가기 실패: ' + e.message); }
+    toast(tr('[{k}] 에이전트 종료와 보관을 진행합니다.', {k: key}));
+  } catch (e) { toast(tr('나가기 실패: ') + e.message); }
   S.msgsSig = ''; loadMsgs(false);
 }
 
@@ -985,7 +1110,7 @@ function fitWidths() {
 }
 function togglePanel(k) {
   const t = state[k];
-  if (t.open && Object.values(state).filter(p => p.open).length <= 1) return toast('최소 1개의 작업 창은 열려 있어야 합니다.');
+  if (t.open && Object.values(state).filter(p => p.open).length <= 1) return toast(tr('최소 1개의 작업 창은 열려 있어야 합니다.'));
   t.open = !t.open; syncPanels();
   if (k === 'md') saveMdOpen();
 }
@@ -1029,8 +1154,8 @@ async function togglePin(key) {
   try {
     await api(`/api/rooms/${enc(key)}/pin`, {pinned: !r.pinned});
     r.pinned = !r.pinned; renderList(); if (key === S.active) renderChat(false);
-    toast(r.pinned ? `「${r.title}」을 고정 방에 고정했습니다.` : `「${r.title}」 고정을 해제했습니다.`);
-  } catch (e) { toast('실패: ' + e.message); }
+    toast(tr(r.pinned ? '「{t}」을 고정 방에 고정했습니다.' : '「{t}」 고정을 해제했습니다.', {t: r.title}));
+  } catch (e) { toast(tr('실패: ') + e.message); }
 }
 
 // ---------- 오른쪽 상단 새 글 알림 (지금 보고 있지 않은 방의 에이전트 글, 최대 3개, 6초 뒤 닫힘) ----------
@@ -1044,7 +1169,7 @@ function notifyNew(rooms) {
     if (!first && r.lastId && prev[r.key] && r.lastId > prev[r.key]) sysNotify(r, prev[r.key]);
     if (first || !r.lastId || r.lastId === prev[r.key] || r.key === S.active || r.lastRole !== 'agent') continue;
     const dec = r.lastType === 'DECISION';
-    pushNotif({k: r.key, tag: r.fixed ? r.title : r.key, sender: r.lastFrom || '에이전트', label: dec ? '결정 요청' : (r.lastType === 'QUESTION' ? '질문' : '새 글'), msg: czMask(r.preview), dec});
+    pushNotif({k: r.key, tag: r.fixed ? r.title : r.key, sender: r.lastFrom || tr('에이전트'), label: tr(dec ? '결정 요청' : (r.lastType === 'QUESTION' ? '질문' : '새 글')), msg: czMask(r.preview), dec});
   }
 }
 
@@ -1064,10 +1189,10 @@ async function sysNotify(r, prevId) {
   if (document.visibilityState === 'visible' && document.hasFocus() && S.active === r.key) return; // 지금 보고 있는 방
   let j; try { j = await api(`/api/rooms/${enc(r.key)}/messages`); } catch (e) { return; }
   const reg = await swReg;
-  for (const m of j.messages) {
+  for (const m of j.messages.map(loc)) {
     if (m.id <= prevId || notified.has(m.id) || !notifWorthy(m)) continue;
     notified.add(m.id);
-    const label = m.type === 'DECISION' ? '🔴 결정 필요' : m.type === 'QUESTION' ? '❓ 질문' : m.done ? '✅ 완료' : '💬 답장';
+    const label = tr(m.type === 'DECISION' ? '🔴 결정 필요' : m.type === 'QUESTION' ? '❓ 질문' : m.done ? '✅ 완료' : '💬 답장');
     const title = `${label} · ${r.fixed ? r.title : r.key}`;
     const first = ((m.type === 'DECISION' ? (m.title || m.text) : m.text) || '').split('\n').map(x => x.trim()).find(Boolean) || '';
     const opt = {body: czMask(first).slice(0, 120), tag: m.id, data: {key: r.key}, icon: '/icon-192.png'};
@@ -1126,10 +1251,10 @@ $('notifStack').addEventListener('wheel', e => {
 }, {passive: false});
 $('notifStack').addEventListener('click', e => { if (Date.now() < noClickUntil) e.stopPropagation(); }, true);
 function renderNotifs() {
-  $('notifStack').innerHTML = notifs.map(n => `<div class="nb ${n.dec ? 'dec' : ''}" id="${n.id}" data-act="openNotif" data-id="${n.id}" data-k="${esc(n.k)}" title="이 채팅방으로 이동">
+  $('notifStack').innerHTML = notifs.map(n => `<div class="nb ${n.dec ? 'dec' : ''}" id="${n.id}" data-act="openNotif" data-id="${n.id}" data-k="${esc(n.k)}" title="${tr('이 채팅방으로 이동')}">
    <div class="nb-ic">${icon(n.dec ? 'alert' : 'chat')}</div>
    <div class="nb-b"><div class="nb-h"><span class="row" style="min-width:0;gap:6px"><span class="nb-k">[${esc(n.tag)}]</span><span class="nb-s">${esc(n.sender)}</span></span>
-    <span class="row" style="gap:6px;flex-shrink:0"><span class="nb-t">지금</span><button class="nb-x" data-act="closeNotif" data-id="${n.id}" title="알림 닫기">${icon('x')}</button></span></div>
+    <span class="row" style="gap:6px;flex-shrink:0"><span class="nb-t">${tr('지금')}</span><button class="nb-x" data-act="closeNotif" data-id="${n.id}" title="${tr('알림 닫기')}">${icon('x')}</button></span></div>
     <div class="nb-l">${esc(n.label)}</div><p class="nb-m">${esc(n.msg)}</p></div></div>`).join('');
 }
 
@@ -1146,16 +1271,16 @@ function skFiltered(q = $('skillQ').value.trim().toLowerCase()) {
 }
 function renderSkills() {
   const box = $('skillList');
-  if (!S.skills) { box.innerHTML = '<div class="empty">불러오는 중…</div>'; return; }
+  if (!S.skills) { box.innerHTML = `<div class="empty">${tr('불러오는 중…')}</div>`; return; }
   const list = skFiltered(), rec = skRecent();
-  box.innerHTML = list.length ? list.map((x, i) => `<button class="sk ${i === 0 ? 'on' : ''}" data-act="pickSkill" data-n="${esc(x.name)}" title="${esc(x.desc)}"><b>/${esc(x.name)}</b><span class="src">${rec.includes(x.name) ? '최근 · ' : ''}${esc(x.src)}</span><p>${esc(x.desc)}</p></button>`).join('')
-    : '<div class="empty">맞는 스킬이 없습니다.</div>';
+  box.innerHTML = list.length ? list.map((x, i) => `<button class="sk ${i === 0 ? 'on' : ''}" data-act="pickSkill" data-n="${esc(x.name)}" title="${esc(tr(x.desc))}"><b>/${esc(x.name)}</b><span class="src">${rec.includes(x.name) ? tr('최근 · ') : ''}${esc(skSrc(x.src))}</span><p>${esc(tr(x.desc))}</p></button>`).join('')
+    : `<div class="empty">${tr('맞는 스킬이 없습니다.')}</div>`;
 }
 async function openSkills() {
   $('skillQ').value = ''; $('skillModal').classList.remove('hidden'); renderSkills();
   if (!matchMedia('(max-width:768px)').matches) $('skillQ').focus(); // 폰은 키보드가 목록을 가리지 않게 자동 포커스 안 함
   if (!S.skills) {
-    try { S.skills = (await api('/api/skills')).skills || []; } catch (e) { S.skills = null; $('skillList').innerHTML = `<div class="empty">목록을 못 불러왔습니다: ${esc(e.message)}</div>`; return; }
+    try { S.skills = (await api('/api/skills')).skills || []; } catch (e) { S.skills = null; $('skillList').innerHTML = `<div class="empty">${tr('목록을 못 불러왔습니다: {e}', {e: esc(e.message)})}</div>`; return; }
     renderSkills();
   }
 }
@@ -1178,11 +1303,11 @@ function slashCheck() {
 function slashList() { return S.skills ? skFiltered(SL.q.toLowerCase()) : []; }
 function renderSlash() {
   const box = $('slashPop'); box.classList.remove('hidden');
-  if (!S.skills) { box.innerHTML = `<div class="empty">${SL.loading ? '불러오는 중…' : '목록을 못 불러왔습니다.'}</div>`; return; }
+  if (!S.skills) { box.innerHTML = `<div class="empty">${tr(SL.loading ? '불러오는 중…' : '목록을 못 불러왔습니다.')}</div>`; return; }
   const list = slashList(), rec = skRecent();
   if (SL.idx >= list.length) SL.idx = Math.max(0, list.length - 1);
-  box.innerHTML = list.length ? list.map((x, i) => `<button class="sk ${i === SL.idx ? 'on' : ''}" data-act="slashPick" data-n="${esc(x.name)}" title="${esc(x.desc)}"><b>/${esc(x.name)}</b><span class="src">${rec.includes(x.name) ? '최근 · ' : ''}${esc(x.src)}</span><p>${esc(x.desc)}</p></button>`).join('')
-    : '<div class="empty">맞는 스킬 없음</div>';
+  box.innerHTML = list.length ? list.map((x, i) => `<button class="sk ${i === SL.idx ? 'on' : ''}" data-act="slashPick" data-n="${esc(x.name)}" title="${esc(tr(x.desc))}"><b>/${esc(x.name)}</b><span class="src">${rec.includes(x.name) ? tr('최근 · ') : ''}${esc(skSrc(x.src))}</span><p>${esc(tr(x.desc))}</p></button>`).join('')
+    : `<div class="empty">${tr('맞는 스킬 없음')}</div>`;
   box.querySelector('.sk.on')?.scrollIntoView({ block: 'nearest' });
 }
 function slashClose() { SL.open = false; $('slashPop').classList.add('hidden'); }
@@ -1222,7 +1347,7 @@ function toast(t) {
 // 「답변 작성 중」 X → 중단 확인 창(stopModal)의 「중단」
 async function confirmStop() {
   $('stopModal').classList.add('hidden');
-  try { await api(`/api/rooms/${enc(S.active)}/stop`, {id: S.stopId}); await loadMsgs(true); toast('중단했습니다.'); } catch (e) { toast('실패: ' + e.message); }
+  try { await api(`/api/rooms/${enc(S.active)}/stop`, {id: S.stopId}); await loadMsgs(true); toast(tr('중단했습니다.')); } catch (e) { toast(tr('실패: ') + e.message); }
 }
 document.addEventListener('click', e => {
   if (S.jira.open && !e.target.closest('.jwrap')) { S.jira.open = false; renderChat(false); } // 바깥 누르면 Jira 메뉴 닫기
@@ -1253,7 +1378,8 @@ document.addEventListener('click', e => {
     openDoc: () => { setMv('md'); openDoc(el.dataset.path); },
     docTab: () => { S.docIdx = +el.dataset.i; renderDocs(); },
     docPin: () => toggleDocPin(el.dataset.path),
-    copyMd: () => S.docText ? navigator.clipboard.writeText(S.docText).then(() => toast('문서 원문을 복사했습니다.'), () => toast('복사하지 못했습니다.')) : toast('복사할 문서가 없습니다.'),
+    copyMd: () => S.docText ? navigator.clipboard.writeText(S.docText).then(() => toast(tr('문서 원문을 복사했습니다.')), () => toast(tr('복사하지 못했습니다.'))) : toast(tr('복사할 문서가 없습니다.')),
+    lang: () => { saveDraft(); try { localStorage.setItem(LKEY, ENG ? 'ko' : 'en'); } catch (e) { /* 무시 */ } location.reload(); },
     rmImg: () => { S.pending.splice(+el.dataset.i, 1); renderImgs(); saveDraft(); },
     rmFile: () => { S.files.splice(+el.dataset.i, 1); renderImgs(); saveDraft(); },
     openSearch, closeSearch: () => closeSearch(true), sPrev: () => stepHit(-1), sNext: () => stepHit(1),
@@ -1270,9 +1396,9 @@ document.addEventListener('click', e => {
     jiraMenu, jiraSet: () => jiraSet(el.dataset.to), jiraClose: () => { S.jira.open = false; setTimeout(() => renderChat(false)); },
     stopTyping: () => { S.stopId = el.dataset.id; $('stopModal').classList.remove('hidden'); },
     closeStop: () => $('stopModal').classList.add('hidden'), confirmStop,
-    rewatch: async () => { try { await api('/api/master/rewatch', {}); toast(tmuxMode() ? `${S.cfg.master}에게 감시 켜기를 보냈습니다(꺼져 있었으면 새로 띄움).` : `${S.cfg.master} 터미널에 감시 켜기를 보냈습니다.`); }
-      catch (e) { toast({already_on: '이미 켜져 있습니다.', too_soon: '1분 안에 이미 보냈습니다.', no_master_terminal: `${S.cfg.master} 터미널을 찾지 못했습니다.`}[e.message] || errText(e)); } },
-    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast(tmuxMode() ? '담당 에이전트를 띄우는 중입니다(10~20초).' : 'master 방에 에이전트 생성 요청을 올렸습니다.'); S.msgsSig = ''; loadMsgs(false); } catch (e) { toast({already_running: '이미 에이전트가 떠 있습니다.', already_launching: '이미 띄우는 중입니다. 1분쯤 기다려 주세요.'}[e.message] || errText(e)); } },
+    rewatch: async () => { try { await api('/api/master/rewatch', {}); toast(tr(tmuxMode() ? '{m}에게 감시 켜기를 보냈습니다(꺼져 있었으면 새로 띄움).' : '{m} 터미널에 감시 켜기를 보냈습니다.', {m: S.cfg.master})); }
+      catch (e) { const em = {already_on: '이미 켜져 있습니다.', too_soon: '1분 안에 이미 보냈습니다.', no_master_terminal: '{m} 터미널을 찾지 못했습니다.'}[e.message]; toast(em ? tr(em, {m: S.cfg.master}) : errText(e)); } },
+    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast(tr(tmuxMode() ? '담당 에이전트를 띄우는 중입니다(10~20초).' : 'master 방에 에이전트 생성 요청을 올렸습니다.')); S.msgsSig = ''; loadMsgs(false); } catch (e) { const em = {already_running: '이미 에이전트가 떠 있습니다.', already_launching: '이미 띄우는 중입니다. 1분쯤 기다려 주세요.'}[e.message]; toast(em ? tr(em) : errText(e)); } },
   })[a]?.();
 });
 window.addEventListener('keydown', e => { // 중단 확인 창: Enter=중단(capture라 입력창 Enter 전송보다 먼저)
@@ -1352,8 +1478,8 @@ document.addEventListener('paste', e => {
   const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
   if (!files.length) return;
   e.preventDefault();
-  files.forEach(f => addAny(f, f.type.startsWith('image/') && !f.name ? '붙여넣은 이미지.png' : f.name));
-  toast(files.every(f => f.type.startsWith('image/')) ? '클립보드 이미지가 첨부되었습니다.' : '클립보드 파일이 첨부되었습니다.');
+  files.forEach(f => addAny(f, f.type.startsWith('image/') && !f.name ? tr('붙여넣은 이미지.png') : f.name));
+  toast(tr(files.every(f => f.type.startsWith('image/')) ? '클립보드 이미지가 첨부되었습니다.' : '클립보드 파일이 첨부되었습니다.'));
 });
 // 채팅 창에 끌어다 놓기
 const cp = $('chatPanel');
@@ -1365,11 +1491,11 @@ cp.addEventListener('drop', e => {
   dragN = 0; cp.classList.remove('dropping');
   const fs = [...(e.dataTransfer?.files || [])];
   if (!fs.length) {
-    if (e.dataTransfer?.types.includes('text/uri-list')) { e.preventDefault(); toast('끌어온 이미지를 파일로 받지 못했습니다. 저장 후 끌어다 놓거나 복사해서 Ctrl+V 해 주세요.'); }
+    if (e.dataTransfer?.types.includes('text/uri-list')) { e.preventDefault(); toast(tr('끌어온 이미지를 파일로 받지 못했습니다. 저장 후 끌어다 놓거나 복사해서 Ctrl+V 해 주세요.')); }
     return;
   }
   e.preventDefault();
-  if (!S.active) return toast('먼저 채팅방을 선택해 주세요.');
+  if (!S.active) return toast(tr('먼저 채팅방을 선택해 주세요.'));
   fs.forEach(f => addAny(f));
 });
 
@@ -1381,6 +1507,7 @@ window.addEventListener('popstate', e => { document.body.dataset.mv = (e.state &
 if (/[?&]t=/.test(location.search)) history.replaceState(null, '', location.pathname); // 토큰은 쿠키로 받았으니 주소창·기록에서 지움
 
 if (!isMob() && innerWidth < 1100) state.md.open = mdDefault = false; // 태블릿 폭: 처음엔 목록+채팅 두 칸(문서는 오른쪽 도크·문서 링크로 열림)
+trDom(document.body); $('langBtn').textContent = ENG ? 'KO' : 'EN';
 initResizers(); syncPanels(); renderChat(false); renderDocs(); renderNotifBtn();
 { const k = (location.hash.match(/^#room=(.+)$/) || [])[1]; if (k) { history.replaceState(null, '', location.pathname); setMv('chat'); selectRoom(decodeURIComponent(k)); } } // 알림을 눌러 새 창으로 열림
 window.addEventListener('resize', syncPanels);
