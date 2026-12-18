@@ -59,6 +59,7 @@ async function api(path, body) {
 }
 const enc = k => encodeURIComponent(k);
 const tmuxMode = () => S.cfg.mode === 'tmux'; // Orca 없이 tmux 로 에이전트를 띄우는 설치
+const stalled = room => tmuxMode() && !room.fixed && room.sessionAlive === false && ['running', 'requested'].includes((room.agent || {}).state); // 세션이 죽었는데 상태만 남은 방
 const errText = e => e.message === 'tmux_missing' ? e.detail : '실패: ' + e.message;
 
 // ---------- 시각 ----------
@@ -143,7 +144,7 @@ async function loadMsgs(scroll) {
   if (!S.active) return renderChat(false);
   let j;
   try { j = await api(`/api/rooms/${enc(S.active)}/messages`); } catch (e) { return; }
-  const sig = JSON.stringify([j.messages.length, j.messages.at(-1)?.id, j.messages.filter(m => m.type === 'DECISION' && m.status !== 'PENDING').length, j.room.alive, j.room.agent && j.room.agent.state, (j.room.watchers || []).map(w => w.on + w.last + w.ago), (j.typing || []).map(t => t.id)]);
+  const sig = JSON.stringify([j.messages.length, j.messages.at(-1)?.id, j.messages.filter(m => m.type === 'DECISION' && m.status !== 'PENDING').length, j.room.alive, j.room.sessionAlive, j.room.agent && j.room.agent.state, (j.room.watchers || []).map(w => w.on + w.last + w.ago), (j.typing || []).map(t => t.id)]);
   if (sig === S.msgsSig) return;
   const box = $('msgs');
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -156,8 +157,9 @@ async function loadMsgs(scroll) {
 }
 function agentLabel(room) {
   const a = room.agent || {};
-  if (room.key === '_master') return `총괄 비서(${S.cfg.master}) — 여기에 쓰면 ${S.cfg.master}가 답하고, 필요하면 담당 에이전트를 만들어 줍니다`;
+  if (room.key === '_master' && tmuxMode()) return `총괄 비서(${S.cfg.master}) — 여기에 쓰면 ${S.cfg.master}가 답하고, 필요하면 담당 에이전트를 만들어 줍니다`;
   if (room.fixed) return '고정 방';
+  if (stalled(room)) return '에이전트 멈춤 — [다시 띄우기]를 눌러 주세요';
   if (a.state === 'running') return room.alive ? '티켓 에이전트 감시 중' : '티켓 에이전트 실행됨(감시 대기)';
   if (a.state === 'leaving') return '나가는 중…';
   if (a.state === 'requested') return tmuxMode() ? '담당 에이전트를 띄우는 중…' : `에이전트 생성 대기(${S.cfg.master}가 규칙 확인 뒤 띄움)`;
@@ -189,6 +191,7 @@ function renderChat(scroll) {
    <div class="ch-r"><button class="ghost mob" data-act="mdocs" title="문서 보기">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="이 방 대화 검색">${icon('search')}<span>검색</span></button>
    ${room.fixed ? '' : `<button class="ghost" data-act="pin" data-k="${esc(room.key)}" title="왼쪽 목록 「고정 방」에 고정하거나 해제">${icon('pin')}<span>${r.pinned ? '고정 해제' : '고정'}</span></button>`}
    ${room.jira && S.cfg.jiraSite ? jiraHtml(room.jira) : ''}
+   ${stalled(room) ? `<button class="ghost" data-act="launch" title="에이전트 창이 꺼져 있습니다. 같은 폴더에서 다시 띄웁니다">${icon('play')}<span>멈춤 — 다시 띄우기</span></button>` : ''}
    ${!room.fixed && room.source !== 'example' && !['running', 'leaving', 'requested'].includes((room.agent || {}).state) ? (tmuxMode()
      ? `<button class="ghost" data-act="launch" title="이 방 전용 담당 에이전트를 바로 띄웁니다">${icon('play')}<span>에이전트 만들기</span></button>`
      : `<button class="ghost" data-act="launch" title="master 방에 생성 요청을 올립니다(${esc(S.cfg.master)}가 규칙 확인 뒤 띄움)">${icon('play')}<span>에이전트 생성 요청</span></button>`) : ''}
@@ -1260,7 +1263,7 @@ document.addEventListener('click', e => {
     closeStop: () => $('stopModal').classList.add('hidden'), confirmStop,
     rewatch: async () => { try { await api('/api/master/rewatch', {}); toast(tmuxMode() ? `${S.cfg.master}에게 감시 켜기를 보냈습니다(꺼져 있었으면 새로 띄움).` : `${S.cfg.master} 터미널에 감시 켜기를 보냈습니다.`); }
       catch (e) { toast({already_on: '이미 켜져 있습니다.', too_soon: '1분 안에 이미 보냈습니다.', no_master_terminal: `${S.cfg.master} 터미널을 찾지 못했습니다.`}[e.message] || errText(e)); } },
-    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast(tmuxMode() ? '담당 에이전트를 띄우는 중입니다(10~20초).' : 'master 방에 에이전트 생성 요청을 올렸습니다.'); S.msgsSig = ''; loadMsgs(false); } catch (e) { toast(errText(e)); } },
+    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast(tmuxMode() ? '담당 에이전트를 띄우는 중입니다(10~20초).' : 'master 방에 에이전트 생성 요청을 올렸습니다.'); S.msgsSig = ''; loadMsgs(false); } catch (e) { toast(e.message === 'already_running' ? '이미 에이전트가 떠 있습니다.' : errText(e)); } },
   })[a]?.();
 });
 window.addEventListener('keydown', e => { // 중단 확인 창: Enter=중단(capture라 입력창 Enter 전송보다 먼저)

@@ -198,6 +198,13 @@ def master_watchers(within=90):
     return out
 
 
+def session_alive(key, info):
+    """(tmux 설치) 그 방 에이전트 tmux 세션이 살아 있나. Orca·고정 방은 None(화면에서 쓰지 않음)."""
+    if config.ORCA_ON or key.startswith("_"):
+        return None
+    return tmux_agent.alive((info.get("agent") or {}).get("tmux") or tmux_agent.session_name(key))
+
+
 def owner(key):
     """그 방 사용자 글에 답할 담당: 티켓 에이전트가 받으면 그 방 키, 고정 방은 config owner, 나머지는 master."""
     info = store.room_info(key) or {}
@@ -557,7 +564,7 @@ class H(BaseHTTPRequestHandler):
                       for t in store.typing(key) if t["id"] in by]
             if key == "_master":
                 info = dict(info, watchers=master_watchers())
-            return self._json(200, {"room": dict(info, alive=agent_alive(key), dir=os.path.relpath(store.room_dir(key), store.ROOT)),
+            return self._json(200, {"room": dict(info, alive=agent_alive(key), sessionAlive=session_alive(key, info), dir=os.path.relpath(store.room_dir(key), store.ROOT)),
                                     "messages": store.fold(key), "typing": typing})
         if path == "/api/skills":
             return self._json(200, {"skills": list_skills()})
@@ -757,6 +764,9 @@ class H(BaseHTTPRequestHandler):
             if not config.ORCA_ON:  # Orca 없이: [에이전트 만들기]가 tmux 로 바로 띄운다
                 if self.tmux_missing():
                     return
+                info = store.room_info(key) or {}
+                if (info.get("agent") or {}).get("state") in ("requested", "running") and session_alive(key, info):
+                    return self._json(409, {"code": "already_running"})
                 store.update_room(key, agent={"state": "requested"})
                 bg(lambda: at.launch(key), key, "에이전트 만들기")
                 return self._json(200, {"ok": True, "launched": True})
