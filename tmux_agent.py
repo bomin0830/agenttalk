@@ -1,7 +1,12 @@
 """Orca 없이(config orca.enabled=false) 에이전트(claude)를 tmux 세션으로 띄우고, 글 보내기·인터럽트·닫기를 한다.
 세션 이름은 방 키 기반(agenttalk-<키>). tmux 가 없으면 TmuxMissing(쉬운 안내 문구)을 낸다 — 부르는 쪽은 죽지 않고 그 문구를 보여 준다.
+세션은 AgentTalk 전용 tmux 서버(-L <tmux_socket>, 기본 agenttalk)에 띄운다. 사용자의 기본 tmux 서버·~/.tmux.conf 와 섞이지 않게
+설정 파일 없이(-f /dev/null) 정리한 환경으로 서버를 시작한다. 예전 버전이 기본 서버에 띄운 agenttalk-* 세션도 찾아서 다룬다.
 """
-import os, re, shlex, shutil, subprocess, time
+import glob, os, re, shlex, shutil, subprocess, time
+import config
+
+SOCKET = str(config.get("tmux_socket") or "agenttalk")  # 한 컴퓨터에 설치가 둘 이상이면 서로 다르게
 
 PREFIX = "agenttalk-"
 MISSING = "tmux가 필요합니다: 터미널에서 brew install tmux 를 실행한 뒤 다시 눌러 주세요."  # 화면(버튼)용
@@ -15,13 +20,18 @@ MARK = ".agenttalk-workspace"  # AgentTalk 가 만든 작업 폴더 표시(이 �
 # 새 claude 에 넘길 환경변수는 아래 허용 목록만(env -i 와 같은 효과). 이 설치를 부른 Claude Code·터미널 앱의 세션 변수
 # (CLAUDECODE·CLAUDE_CODE_*·앱 hook 토큰 등)와 tmux 서버에 물려 있던 변수는 지운다. 값은 명령줄에 쓰지 않는다(이름만 -u).
 KEEP_EXACT = {"HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION",
-              "TMUX", "TMUX_PANE", "SSH_AUTH_SOCK", "__CF_USER_TEXT_ENCODING", "CLAUDE_CONFIG_DIR", "AGENTTALK_CONFIG", "AGENTTALK_ROOMS",
+              "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "SSH_AUTH_SOCK", "__CF_USER_TEXT_ENCODING", "CLAUDE_CONFIG_DIR", "AGENTTALK_CONFIG", "AGENTTALK_ROOMS",
               "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
               "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CLOUD_ML_REGION", "GOOGLE_APPLICATION_CREDENTIALS",
               # 로그인·사용 방식(Bedrock·Vertex·OAuth 토큰)
               "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN",
-              "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"}
-KEEP_PREFIX = ("LC_", "ANTHROPIC_", "AWS_", "VERTEX_REGION_")
+              "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
+              # 회사 인증서·프록시 CA, 출력·시간 설정
+              "REQUESTS_CA_BUNDLE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "NODE_OPTIONS",
+              "MAX_THINKING_TOKENS", "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "API_TIMEOUT_MS"}
+# CLAUDE_CODE_CLIENT_*: mTLS 인증서·키·암호, DISABLE_*·CLAUDE_CODE_DISABLE_*: 원격 전송·자동 업데이트 끄기 등
+KEEP_PREFIX = ("LC_", "ANTHROPIC_", "AWS_", "VERTEX_REGION_", "CLAUDE_CODE_CLIENT_", "DISABLE_", "CLAUDE_CODE_DISABLE_")
+KEEP_RE = re.compile(r"^BASH_\w*_TIMEOUT_MS$")
 BASE_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 
 
@@ -37,8 +47,15 @@ def tmux_bin():
 
 
 def claude_bin():
-    return shutil.which("claude") or next((x for x in (os.path.expanduser("~/.local/bin/claude"), os.path.expanduser("~/.claude/local/claude"),
-                                                       "/opt/homebrew/bin/claude", "/usr/local/bin/claude") if os.path.isfile(x)), None)
+    home = os.path.expanduser
+    cand = [home("~/.local/bin/claude"), home("~/.claude/local/claude"), home("~/.npm-global/bin/claude"),
+            *sorted(glob.glob(home("~/.nvm/versions/node/*/bin/claude")), reverse=True), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+    return shutil.which("claude") or next((x for x in cand if os.path.isfile(x)), None)
+
+
+def attach_cmd(session):
+    """사용자가 터미널에서 에이전트 창을 볼 때 칠 명령."""
+    return f"tmux -L {shlex.quote(SOCKET)} attach -t {session}"
 
 
 def session_name(key):
@@ -47,7 +64,16 @@ def session_name(key):
 
 
 def kept(name):
-    return name in KEEP_EXACT or name.startswith(KEEP_PREFIX)
+    return name in KEEP_EXACT or name.startswith(KEEP_PREFIX) or bool(KEEP_RE.match(name))
+
+
+def tmux_env():
+    """tmux 명령(과 그 명령이 처음 띄우는 AgentTalk 전용 서버)에 줄 환경: 허용 목록 + 정리한 PATH. 소켓 위치(TMUX_TMPDIR)는 유지."""
+    env = {k: v for k, v in os.environ.items() if kept(k) and k not in ("TMUX", "TMUX_PANE")}
+    if os.environ.get("TMUX_TMPDIR"):
+        env["TMUX_TMPDIR"] = os.environ["TMUX_TMPDIR"]
+    env["PATH"] = clean_path()
+    return env
 
 
 def tmux_global_names():
@@ -83,19 +109,34 @@ def mark_workspace(cwd):
         f.write("AgentTalk 가 만든 에이전트 작업 폴더\n")
 
 
-def _tmux(*args, timeout=15):
-    return subprocess.run([tmux_bin(), *args], capture_output=True, text=True, timeout=timeout)
+def _tmux(*args, timeout=15, legacy=False):
+    """AgentTalk 전용 tmux 서버에 명령. legacy=True 면 예전 버전이 쓰던 사용자 기본 서버."""
+    base = [tmux_bin()] if legacy else [tmux_bin(), "-L", SOCKET, "-f", "/dev/null"]
+    return subprocess.run([*base, *args], capture_output=True, text=True, timeout=timeout, env=tmux_env())
 
 
 def _pane(session):
     return "=" + session + ":"  # 세션 이름 정확히 일치(앞부분 일치 방지) + 현재 창
 
 
-def alive(session):
+def _server(session):
+    """그 세션이 있는 서버: False=전용 서버, True=기본 서버(예전 버전), None=없음."""
     try:
-        return _tmux("has-session", "-t", "=" + session).returncode == 0
+        for legacy in (False, True):
+            if _tmux("has-session", "-t", "=" + session, legacy=legacy).returncode == 0:
+                return legacy
     except TmuxMissing:
-        return False
+        pass
+    return None
+
+
+def _on(session, *args):
+    """세션이 있는 서버에 명령(없으면 전용 서버)."""
+    return _tmux(*args, legacy=bool(_server(session)))
+
+
+def alive(session):
+    return _server(session) is not None
 
 
 def start(session, cwd, prompt):
@@ -121,7 +162,7 @@ def start(session, cwd, prompt):
 
 
 def screen(session):
-    p = _tmux("capture-pane", "-p", "-t", _pane(session))
+    p = _on(session, "capture-pane", "-p", "-t", _pane(session))
     return p.stdout if p.returncode == 0 else ""
 
 
@@ -150,7 +191,7 @@ def accept_trust(session, cwd, wait=20):
         k = trust_key(s, cwd)
         if k:
             time.sleep(1)  # 화면이 그려진 직후에는 키를 안 받을 때가 있다
-            _tmux("send-keys", "-t", _pane(session), k)
+            _on(session, "send-keys", "-t", _pane(session), k)
             if k == "Enter":
                 return True
             before = CURSOR_RE.search(s).group(1) if CURSOR_RE.search(s) else None
@@ -171,11 +212,11 @@ def send_text(session, text):
     if not alive(session):
         return False
     text = re.sub(r"[\r\n]+", " ", text)
-    if _tmux("send-keys", "-t", _pane(session), "-l", "--", text).returncode != 0:  # -- : 「-」로 시작하는 글도 글자로
+    if _on(session, "send-keys", "-t", _pane(session), "-l", "--", text).returncode != 0:  # -- : 「-」로 시작하는 글도 글자로
         return False
     for _ in range(4):  # 붙여 넣기로 인식된 글이 다 들어간 뒤 Enter. 가끔 Enter 가 먹히지 않아 입력창에 남아 있으면 다시 누른다
         time.sleep(0.7)
-        if _tmux("send-keys", "-t", _pane(session), "Enter").returncode != 0:
+        if _on(session, "send-keys", "-t", _pane(session), "Enter").returncode != 0:
             return False
         time.sleep(0.5)
         if not still_typed(screen(session), text):
@@ -193,12 +234,16 @@ def interrupt(session):
     """C-c 한 번(진행 중 턴 중단). 두 번 연달아 보내면 claude 가 꺼지므로 부르는 쪽이 간격을 지킨다."""
     if not alive(session):
         return False
-    _tmux("send-keys", "-t", _pane(session), "C-c")
+    _on(session, "send-keys", "-t", _pane(session), "C-c")
     return True
 
 
 def close(session):
-    if not alive(session):
-        return False
-    _tmux("kill-session", "-t", "=" + session)
-    return True
+    """전용 서버와 예전 기본 서버 양쪽의 그 세션을 닫는다."""
+    done = False
+    for legacy in (False, True):
+        try:
+            done = _tmux("kill-session", "-t", "=" + session, legacy=legacy).returncode == 0 or done
+        except TmuxMissing:
+            return False
+    return done
