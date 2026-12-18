@@ -1,6 +1,6 @@
 # AgentTalk
 
-[English](README.en.md)
+[English](README.en.md) · **처음 쓰는 분: [사용자 가이드](docs/USER_GUIDE.ko.md)** ([English guide](docs/USER_GUIDE.en.md))
 
 > **Claude Code에 이 문장을 붙여 넣으세요:**
 > `gh repo clone bomin0830/agenttalk ~/agenttalk 로 받은 뒤 ~/agenttalk/INSTALL.md 를 읽고 그 순서대로 AgentTalk를 설치해 줘`
@@ -9,11 +9,27 @@
 
 AI 코딩 에이전트(Claude Code)와 사람이 티켓 단위 대화방으로 주고받는 로컬 웹 도구.
 티켓 1개 = 방 1개. 에이전트는 `at.py`로 보고·질문·결정 카드를 올리고, 사람은 브라우저에서 답한다.
-Python 표준 라이브러리만 쓰고, 데이터는 방 폴더의 jsonl 파일에 쌓인다.
+Python 표준 라이브러리만 쓰고, 데이터는 방 폴더의 jsonl 파일에 쌓인다. 화면 글자는 한국어다.
+
+![결정 카드와 진행 보고가 있는 방](screenshots/room.png)
+
+## 특징
+
+- **티켓 1개 = 방 1개.** 방마다 대화·첨부·Markdown 문서가 따로 있다.
+- **결정 카드.** 에이전트가 선택지(`A|라벨|권장|이유`)를 올리면 사람이 브라우저에서 고르고, 고른 답이 에이전트에게 돌아간다.
+- **기다리는 동안 토큰 0.** `at.py watch --until-event`는 사람 글이 올 때까지 멈춰 있다가 글을 출력하고 끝난다. 기다리는 에이전트는 모델 토큰을 쓰지 않는다.
+- **Python 표준 라이브러리만.** pip 설치가 없다. 브라우저 화면은 `vendor/`의 `marked`·`DOMPurify`를 쓴다.
+- **Markdown 뷰어.** 글에 붙은 문서가 옆 칸에서 열린다.
+
+![옆 칸에 열린 Markdown 문서](screenshots/doc-viewer.png)
+
+![사람이 A를 고른 뒤의 결정 카드](screenshots/decision-answered.png)
 
 ## 설치·실행
 
-필요한 것: Python 3.9+, zsh(`start.sh`·`stop.sh`는 zsh 전용이라 macOS 기본 셸로 돈다. Linux는 zsh를 깔거나 `python3 server.py`로 띄운다). 선택: [Orca](https://github.com/stablyai/orca) CLI(에이전트 자동 생성·종료), Claude Code.
+처음 설치는 위 한 문장으로 Claude Code에 맡기는 것을 권한다([INSTALL.md](INSTALL.md) 순서대로 한다). 직접 하려면 아래.
+
+필요한 것: Python 3.9+, zsh(`start.sh`·`stop.sh`는 zsh 전용이라 macOS 기본 셸로 돈다. Linux는 zsh를 깔거나 `python3 server.py`로 띄운다). Orca 없이 쓰면(기본) tmux와 Claude Code. 선택: [Orca](https://github.com/stablyai/orca) CLI(에이전트 자동 생성·종료).
 
 ```sh
 cp config.example.json config.json   # 필요한 값만 고친다(설정 파일이 없어도 기본값으로 뜬다)
@@ -21,17 +37,18 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 ./stop.sh
 ```
 
-포트만 바꾸려면 `AGENTTALK_PORT=4950 ./start.sh`. 앞에서 띄우려면 `python3 server.py`.
-
-설치 점검: `python3 at.py doctor`(Python·tmux·claude·서버·설정·master 감시를 ✅/❌와 해결 방법으로 보여 준다).
+- Orca 없이 쓸 때는 `config.example.json` 대신 [INSTALL.md](INSTALL.md) 3단계의 설정을 쓴다. 예시 파일은 `fixed_rooms._master.worktree`가 `.`이라 그대로 쓰면 master 폴더가 이 설치 폴더가 된다.
+- 포트만 바꾸려면 `AGENTTALK_PORT=4950 ./start.sh`. 앞에서 띄우려면 `python3 server.py`.
+- 설치 점검: `python3 at.py doctor`(Python·설정·tmux·claude·서버·master 실행·master 감시를 ✅/❌와 해결 방법으로 보여 준다. 권한 모드가 `bypassPermissions`면 ⚠️).
 
 ## Orca 없이 쓰기 (tmux, 기본)
 
 `orca.enabled: false`(기본)이면 에이전트를 tmux 세션으로 띄운다. 필요한 것: tmux(`brew install tmux`), Claude Code.
 
-- master(총괄 비서): `python3 at.py master-start` → tmux 세션 `agenttalk-master`가 `fixed_rooms._master.worktree` 폴더에서 claude를 띄우고, 그 폴더 `CLAUDE.md`에 `rules/master.md` 경로를 적어 매번 Read로 읽게 한다(폴더 밖 파일 `@`불러오기는 Claude Code 승인 전에는 읽히지 않아 쓰지 않음). 화면 master 방의 [감시 켜기]도 같은 일을 한다(떠 있으면 감시 켜라는 글을 보냄).
-- 담당 에이전트: 화면 [+ 추가](티켓 키 없이 제목만 써도 됨)나 방의 [에이전트 만들기]를 누르면 `workspaces_dir`(기본 `~/agenttalk-work`)`/<키>` 폴더에 규칙(`CLAUDE.local.md`)과 hook을 두고 tmux 세션 `agenttalk-<키>`로 바로 띄운다.
-- 「답장 입력중」 X는 그 세션에 Ctrl-C를 보내 멈추고, [채팅방 나가기]는 세션을 닫는다(작업 폴더는 남김).
+- master(총괄 비서): `python3 at.py master-start` → tmux 세션 `agenttalk-master`가 `fixed_rooms._master.worktree` 폴더(설정이 없으면 `<workspaces_dir>/master`)에서 claude를 띄우고, 그 폴더 `CLAUDE.md`에 `rules/master.md` 경로를 적어 매번 Read로 읽게 한다(폴더 밖 파일 `@`불러오기는 Claude Code 승인 전에는 읽히지 않아 쓰지 않음). 화면 master 방의 [감시 켜기]도 같은 일을 한다(떠 있으면 감시 켜라는 글을 보내고, 없으면 새로 띄움).
+- 담당 에이전트: 화면 [+ 추가](제목만 쓰면 됨. 키는 `T-<월일>-<번호>`로 자동)나 방의 [에이전트 만들기]를 누르면 `workspaces_dir`(기본 `~/agenttalk-work`)`/<키>` 폴더에 규칙(`CLAUDE.local.md`)과 hook을 두고 tmux 세션 `agenttalk-<키>`로 바로 띄운다. 같은 제목의 방이 이미 있으면 그 방으로 간다.
+- 에이전트 세션이 꺼지면 방 위에 [멈춤 — 다시 띄우기]가 나온다. 누르면 같은 폴더에서 다시 띄운다.
+- 「답장 입력중」 옆 X → [중단]을 누르면 그 방 담당 에이전트 세션에 Ctrl-C를 보내 멈춘다(master 방은 중단 글만 보낸다). [채팅방 나가기]는 세션을 닫고 방을 보관한다(작업 폴더는 남김).
 - 권한 창: 에이전트 폴더의 `.claude/settings.local.json`에 PermissionRequest hook(`perm_hook.py`)이 자동 등록된다. 에이전트가 허락을 구하면 방에 [허용]/[거절] 카드가 올라오고, 누른 답이 Claude Code로 돌아간다.
   - 터미널의 기본 권한 창은 hook을 기다리지 않고 동시에 뜬다(claude 2.1.352에서 확인). 먼저 답한 쪽이 적용되며, `tmux -L agenttalk attach -t agenttalk-<키>`로 터미널에서 먼저 답하면 카드는 「터미널 권한 창에서 먼저 답함」으로 닫힌다.
   - `permission_wait_sec`(기본 1800초) 동안 카드에 답이 없으면 카드만 닫는다(거절하지 않음). 터미널 권한 창은 그대로 떠 있어 거기서 답해야 이어진다.
@@ -41,9 +58,8 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
   - 감시가 꺼진 채 글이 오면(예: 터미널 권한 창에서 Esc) 서버가 에이전트 창이 입력창에서 쉬고 있을 때만 「[AgentTalk 감시 켜기]」 한 줄을 보낸다. 같은 감시는 한 번에 하나만 돈다(두 번째는 「이미 켜져 있음」으로 바로 끝남).
   - 카드의 비밀값(토큰·암호 등) 가리기는 최선 노력이다. 모든 형식을 가리지는 못한다.
 - 신뢰 화면: claude가 처음 여는 폴더에서 묻는 「이 폴더를 믿나요?」는 AgentTalk가 만든 작업 폴더(표시 파일 `.agenttalk-workspace`가 있고 화면의 경로가 그 폴더와 같을 때)에서만 자동으로 「Yes」를 고른다.
-- 세션 보기: `tmux -L agenttalk attach -t agenttalk-<키>`, 나오기 `Ctrl-b d`. 세션은 AgentTalk 전용 tmux 서버(`-L agenttalk`, `~/.tmux.conf` 안 읽음)에 뜬다. 소켓 이름은 config `tmux_socket`으로 바꾼다(한 컴퓨터에 설치가 둘 이상일 때).
+- 세션 보기: `tmux -L agenttalk attach -t agenttalk-<키>`, 나오기 `Ctrl-b d`. 세션은 AgentTalk 전용 tmux 서버(`-L agenttalk`, `~/.tmux.conf` 안 읽음)에 뜬다. 소켓 이름은 config `tmux_socket`으로 바꾼다(한 컴퓨터에 설치가 둘 이상일 때). 터미널에서 직접 친 질문과 그 답도 방에 글로 남는다(Stop hook `hook_chatlog.py`, 자동 등록).
 - 서버가 처음 뜰 때(방이 비어 있으면) master 방 환영 글과 예시 방(`EXAMPLE-1`)을 만든다.
-
 - 포트·PID 충돌 주의: 한 컴퓨터에 AgentTalk를 둘 이상 설치하면 포트를 서로 다르게 둔다. PID 파일은 설치 폴더의 `state/agenttalk-<포트>.pid`라 `stop.sh`는 자기 설치가 띄운 서버만 끈다.
 
 ## 폰 등 다른 기기에서 접속
@@ -75,9 +91,9 @@ master는 티켓 에이전트가 없는 방의 글에 답하고, 티켓 에이�
 3. 화면 [+ 추가]·[에이전트 생성 요청]이 오면 watch에 `[에이전트 생성 요청] <키> …`가 나온다. master가 규칙 파일을 확인한 뒤 `python3 at.py launch --room <키>`로 티켓 에이전트를 띄운다. launch는 `<workspaces_dir>/<키>`에 Orca 워크트리를 만들고 `CLAUDE.local.md`(규칙 원본 경로)와 hook을 넣은 뒤 Claude Code를 실행한다.
 4. 방을 끝내면 `python3 at.py leave --room <키>`(화면 [채팅방 나가기]와 같음).
 
-Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`·`launch`는 tmux로 에이전트를 띄운다(위 「Orca 없이 쓰기」).
+Orca 모드에서 [+ 추가]에 티켓 키를 비우면 방을 만들지 않고 master 방에 논의 글을 올린다. Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`·`launch`는 tmux로 에이전트를 띄운다(위 「Orca 없이 쓰기」).
 
-터미널 대화를 방에 남기려면 Claude Code Stop hook에 `python3 <이 폴더>/hook_chatlog.py`를 건다.
+티켓 에이전트 폴더에는 Stop hook(`hook_chatlog.py`)이 자동으로 들어간다. Orca master의 터미널 대화도 방에 남기려면 master 폴더의 Claude Code Stop hook에 `python3 <이 폴더>/hook_chatlog.py`를 건다.
 
 ## 설정 (config.json)
 
@@ -87,12 +103,12 @@ Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`·`launch`는 tmux
 |---|---|---|
 | `port` | 4900 | http 포트. https는 port+1(`state/tls/cert.pem`·`key.pem`이 있을 때만) |
 | `root` | `.` | 문서 경로(`docs/…`)의 기준 폴더. Orca를 쓰면 Orca에 등록된 git 레포여야 한다(launch가 이 레포에서 워크트리를 만든다) |
-| `rooms_dir` | `docs/rooms` | 방 데이터 폴더(대화·첨부) |
+| `rooms_dir` | `docs/rooms` | 방 데이터 폴더(대화·첨부). 나간 방은 그 안 `_archive`로 옮겨진다 |
 | `doc_dirs` | `["docs"]` | 화면 문서 칸에서 열 수 있는 폴더 |
 | `extra_image_dirs` | `[]` | md 안 절대 경로 이미지를 보여 줄 폴더 |
 | `master_name` | `master` | 에이전트가 없는 방의 글을 받는 총괄 에이전트 이름 |
-| `fixed_rooms` | `_master`만 | 항상 있는 방. `title`, `owner`(답하는 에이전트), `worktree`(그 에이전트 폴더), `own_watch`(true면 `watch --all`에서 뺌) |
-| `repos` | `[]` | [+ 추가] 화면의 레포 목록(Orca가 꺼져 있을 때) |
+| `fixed_rooms` | `_master`만 | 항상 있는 방. `title`, `owner`(답하는 에이전트), `worktree`(그 에이전트 폴더. 비우면 Orca: `root` / tmux: `<workspaces_dir>/master`), `own_watch`(true면 `watch --all`에서 뺌) |
+| `repos` | `[]` | Orca를 쓸 때 [+ 추가] 화면의 레포 목록(Orca 레포 목록을 못 읽으면 이 값). Orca 없이 쓰면 이 칸은 화면에 나오지 않는다 |
 | `capture_dir` | 없음(꺼짐) | [최근 캡처 첨부]가 읽는 폴더(예: `~/Desktop`). 비우면 이 버튼이 아무것도 첨부하지 않는다 |
 | `todo_dir` | `docs/todo` | 입력창에서 `/todo 내용`을 보내면 날짜별 `YYYY-MM-DD.md`에 `- [ ] 내용 (HH:mm)` 한 줄이 쌓이는 폴더(티켓 방이면 `[키] 내용`). master 방 MD 뷰어 맨 앞에 오늘 파일이 고정된다 |
 | `avatar_dir` | 없음 | 방 아바타 이미지 폴더 |
@@ -119,7 +135,8 @@ Jira 토큰은 설정 파일이 아니라 `~/.config/agenttalk/jira.env`(권한 
 - 0.0.0.0에 바인드하지만 loopback만 바로 허용, `remote_network` 대역은 토큰 쿠키가 있어야 하고, 나머지는 403.
 - **권한 카드는 보안 경계가 아니다.** 같은 계정으로 도는 다른 에이전트·프로그램은 방 파일에 답을 위조해 쓸 수 있다. hook은 사용자(role=user)가 고른 A(허용)·B(거절)만 받지만, 꼭 막아야 하는 명령은 Claude Code 권한 규칙(deny)으로 막는다.
 - **프록시·터널(tailscale serve/funnel, ngrok, ssh -R 등) 뒤에 두지 말 것.** 서버에는 요청이 loopback에서 온 것으로 보여 토큰 없이 열린다. 다른 기기 접속은 위 「폰 등 다른 기기에서 접속」 방법만 쓴다.
+- 방 글·첨부는 암호화 없이 방 폴더 파일에 그대로 저장된다. 비밀번호·토큰 값은 방에 쓰지 않는다.
 - 토큰·인증서·세션 상태는 `state/`에 생기며 git에 넣지 않는다(`.gitignore`).
-- 방 데이터(`docs/`)도 git에 넣지 않는다.
+- 방 데이터(`docs/`)도 사용자 가이드 파일 빼고 git에 넣지 않는다.
 
 License: MIT
