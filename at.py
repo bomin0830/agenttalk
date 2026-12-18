@@ -410,6 +410,7 @@ CLAUDE_LOCAL = """<!-- at.py launch 가 만든 파일. 규칙 본문은 복사�
 - 다룰 레포(기본 워크스페이스): {repos}
 - 보고: `python3 {at} post --room {key} --from {key} --type REPORT --text "…"`
 - 사용자 글 받기: Bash `run_in_background: true`로 `python3 {at} watch --room {key} --name agent --until-event`. 끝났다는 알림이 오면 출력 파일을 읽어 처리하고 같은 명령을 다시 켠다(Monitor는 30분마다 만료돼 재무장 턴이 토큰을 쓰므로 쓰지 않는다)
+- 허락 없이 바로 되는 것은 둘뿐이다: 파일 읽기는 Read 도구로(cat·변수·`&&` 묶음 쓰지 않기), at.py 는 `python3 {at} <명령> …` 한 줄로 실행(앞에 cd·변수 붙이지 않기). 그 밖의 명령·파일 쓰기는 사용자가 방에서 [허용]을 눌러야 진행된다. 그 카드 제목에 쓰이니 Bash 의 description 은 한국어 쉬운 말로 쓴다.
 """
 
 
@@ -434,9 +435,29 @@ def launch_prompt(key):
             f"{store.room_dir(key)}/task-plan.md의 목표를 채우고 착수 보고(REPORT, progress)를 at.py post로 올릴 것.")
 
 
-def write_tmux_settings(wt):
+AT_CMDS = ("post", "watch", "typing", "doctor", "rooms", "request-agent", "rule-request")  # 묻지 않고 쓰게 둘 at.py 명령(방 글·감시)
+
+
+def allow_rules(read_dirs):
+    """에이전트가 방과 주고받는 데 꼭 쓰는 것만 미리 허용: 이 설치의 at.py 명령(절대 경로 한정)과 규칙·방 폴더 읽기.
+    파일 쓰기와 그 밖의 명령은 넣지 않는다(권한 카드로 묻는다)."""
+    at_py = os.path.join(HERE, "at.py")
+    rules = [f"Bash(python3 {a} {c})" for a in dict.fromkeys([at_py, shlex.quote(at_py)]) for c in ("--help", "-h")]
+    rules += [f"Bash(python3 {a} {c} *)" for a in dict.fromkeys([at_py, shlex.quote(at_py)]) for c in AT_CMDS]
+    rules += [f"Read(/{os.path.realpath(d)}/**)" for d in dict.fromkeys(read_dirs) if d]  # //절대경로/**
+    return rules
+
+
+def read_dirs_for(wt, room=None):
+    """에이전트가 읽어야 하는 폴더: 규칙 파일 폴더, 방 폴더(master 는 방 전체), 작업 폴더."""
+    return [os.path.dirname(RULES), os.path.dirname(MASTER_MD), room or store.ROOMS, wt]
+
+
+def write_tmux_settings(wt, room=None):
     """Orca 없이 띄울 때: 작업 폴더 .claude/settings.local.json 에 Stop hook(터미널 대화 기록)과
-    PermissionRequest hook(권한 창 → 방 [허용]/[거절] 카드)을 등록한다. 있던 다른 설정·hook 은 그대로 둔다."""
+    PermissionRequest hook(권한 창 → 방 [허용]/[거절] 카드)을 등록하고, permissions.allow·additionalDirectories 에
+    방과 주고받는 데 필요한 좁은 허용 목록(allow_rules)을 더한다. 있던 다른 설정·hook·허용 목록은 그대로 둔다.
+    room: 그 에이전트 방 폴더(없으면 master: 방 전체)."""
     p = os.path.join(wt, ".claude", "settings.local.json")
     os.makedirs(os.path.dirname(p), exist_ok=True)
     s = {}
@@ -457,6 +478,11 @@ def write_tmux_settings(wt):
         if timeout:
             h["timeout"] = timeout  # 초. 사용자 답을 기다리는 시간보다 길게
         hooks[event] = keep + [{"hooks": [h]}]
+    dirs = read_dirs_for(wt, room)
+    perms = s.setdefault("permissions", {})
+    perms["allow"] = list(dict.fromkeys((perms.get("allow") or []) + allow_rules(dirs)))
+    # 규칙·방 폴더를 작업 폴더처럼(읽기 전용 ls·cat 도 묻지 않게). 쓰기는 기본 모드에서 여전히 묻는다
+    perms["additionalDirectories"] = list(dict.fromkeys((perms.get("additionalDirectories") or []) + [os.path.realpath(d) for d in dirs[:3]]))
     store.write_json(p, s)
     return p
 
@@ -469,7 +495,7 @@ def launch_tmux(key):
     wt = os.path.join(WORKSPACES, key)
     tmux_agent.mark_workspace(wt)
     write_claude_local(key, wt)
-    write_tmux_settings(wt)
+    write_tmux_settings(wt, store.room_dir(key))
     sess = tmux_agent.session_name(key)
     store.update_room(key, agent={"worktree": wt, "state": "running", "tmux": sess})
     req = pending_request(key)
@@ -642,6 +668,7 @@ MASTER_CLAUDE = """<!-- AgentTalk(at.py master-start)이 넣은 줄. master 규�
 
 - 위 규칙의 `at.py` 는 `{at}` 이다(`python3 {at} …`로 실행).
 - master 이름: {master}
+- 허락 없이 바로 되는 것은 둘뿐이다: 파일 읽기는 Read 도구로(cat·변수·`&&` 묶음 쓰지 않기), at.py 는 `python3 {at} <명령> …` 한 줄로 실행(앞에 cd·변수 붙이지 않기). 그 밖의 명령·파일 쓰기는 사용자가 방에서 [허용]을 눌러야 진행된다. 그 카드 제목에 쓰이니 Bash 의 description 은 한국어 쉬운 말로 쓴다.
 """
 
 
@@ -717,8 +744,9 @@ def doctor_checks(port=None):
         up = tmux_agent.alive(tmux_agent.session_name("_master"))
         out.append((up, f"{store.MASTER}(총괄 비서) 실행", fix))
     ok, note = watch_state(time.time() - beat, up)
-    out.append((ok, f"{store.MASTER} 감시(사용자 글 받기){note}", fix + " — 막 켰다면 1분쯤 뒤 다시 점검"))
     mode = bypass_setting()
+    perm = "" if mode or config.ORCA_ON else " / 브라우저 master 방에 권한 카드가 떠 있으면 [허용]을 눌러 주세요"
+    out.append((ok, f"{store.MASTER} 감시(사용자 글 받기){note}", fix + perm + " — 막 켰다면 1분쯤 뒤 다시 점검"))
     if mode:
         out.append(("warn", f"Claude Code 기본 권한 모드가 bypassPermissions 입니다({mode})",
                     "이 모드면 에이전트가 허락을 묻지 않아 방에 [허용]/[거절] 카드가 뜨지 않습니다. 카드를 쓰려면 그 파일의 permissions.defaultMode 를 지우거나 \"default\" 로 바꾸세요(조직이 내려 준 설정 remote-settings·managed-settings 면 관리자에게 문의)."))
