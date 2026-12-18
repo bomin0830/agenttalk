@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AgentTalk 로컬 서버 (LLM 없음. 0.0.0.0 바인드지만 loopback·Tailscale 만 허용, Tailscale 은 토큰 필요). 원본은 docs/rooms/<키>/messages.jsonl.
+"""AgentTalk 로컬 서버 (LLM 없음. 0.0.0.0 바인드지만 loopback·Tailscale 만 허용, Tailscale·터널은 토큰 필요). 원본은 docs/rooms/<키>/messages.jsonl.
 설정: config.json(README.md 참고). 환경변수: AGENTTALK_PORT(config port 보다 우선), AGENTTALK_ROOMS(시험용 방 폴더), AGENTTALK_CONFIG(설정 파일 경로), AGENTTALK_TODO_DIR(시험용 TODO 폴더)
 """
 import base64, glob, hmac, ipaddress, json, mimetypes, os, re, secrets, subprocess, sys, threading, time, urllib.parse
@@ -20,6 +20,21 @@ TLS_CERT, TLS_KEY = os.path.join(HERE, "state", "tls", "cert.pem"), os.path.join
 CA_PEM = os.path.join(HERE, "state", "ca", "rootCA.pem")
 # 폰 접속: loopback 은 바로 통과, remote_network 대역(예: Tailscale 100.64.0.0/10, 기본 꺼짐)은 토큰 쿠키 필요, 그 밖(같은 Wi-Fi 등)은 403
 TAILNET = ipaddress.ip_network(config.get("remote_network")) if config.get("remote_network") else None
+# 터널(ngrok·cloudflared 등): 터널 프로그램이 이 컴퓨터 안에서 붙으므로 loopback 으로 보인다. 아래 헤더가 하나라도 있으면 터널로 보고 토큰을 요구한다
+PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-server", "forwarded",
+                 "x-real-ip", "true-client-ip", "x-original-host", "via", "cdn-loop")
+PROXY_PREFIXES = ("cf-", "ngrok-", "x-ngrok", "tailscale-")
+# tunnel_hosts: 허용할 터널 호스트 이름 접미사(예 ".ngrok-free.app"). 기본 [](꺼짐) → 터널 주소 Host 는 403. 이름 칸 둘 이상인 접미사만 받는다(".app" 같은 건 무시)
+TUNNEL_SUFFIXES = [s for s in ("." + str(s).strip().lower().lstrip(".") for s in config.get("tunnel_hosts", []))
+                   if re.fullmatch(r"(\.[a-z0-9-]+){2,}", s)]
+_HOST_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")  # 소문자·숫자·-·점만(포트·@·대문자·끝 점·빈 이름 칸이면 불일치)
+
+
+def tunnel_host(host):
+    """Host(또는 Origin 의 netloc)가 설정한 터널 접미사로 끝나는 호스트 이름이면 True. 포트·사용자정보·대문자 섞임은 거부."""
+    return bool(TUNNEL_SUFFIXES) and bool(_HOST_RE.fullmatch(host or "")) and any(host.endswith(s) for s in TUNNEL_SUFFIXES)
+
+
 TOKEN_FILE = os.path.join(HERE, "state", "phone-token")
 COOKIE = "at_t"
 FILE_ROOTS = [config.abspath(d) for d in config.get("doc_dirs", ["docs"])] + [os.path.realpath(store.ROOMS)]  # 화면에서 열 수 있는 문서 폴더
@@ -566,18 +581,19 @@ class H(BaseHTTPRequestHandler):
     TLS = False
 
     def _gate(self, path, q):
-        """접속 허용 검사. 막으면 응답을 보내고 False. loopback 은 토큰 없이, Tailscale 은 토큰(?t= 또는 쿠키), 나머지 403."""
+        """접속 허용 검사. 막으면 응답을 보내고 False. loopback 은 토큰 없이, Tailscale·터널은 토큰(?t= 또는 쿠키), 나머지 403."""
         self._cookie = None
         try:
             ip = ipaddress.ip_address(self.client_address[0])
         except ValueError:
             ip = None
-        if ip is not None and ip.is_loopback:
+        tunnel = self._via_tunnel()
+        if ip is not None and ip.is_loopback and not tunnel:
             return True
-        if ip is None or TAILNET is None or ip not in TAILNET:
+        if ip is None or not (ip.is_loopback or (TAILNET is not None and ip in TAILNET)):
             self._send(403, "forbidden", "text/plain")
             return False
-        if path in PUBLIC:  # 홈 화면 아이콘·manifest: 폰 OS 가 쿠키 없이 가져갈 수 있음
+        if path in PUBLIC and not tunnel:  # 홈 화면 아이콘·manifest: 폰 OS 가 쿠키 없이 가져갈 수 있음(터널은 예외 없음)
             return True
         jar = {}
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -587,10 +603,21 @@ class H(BaseHTTPRequestHandler):
             return True
         t = (q.get("t") or [""])[0]
         if hmac.compare_digest(t.encode(), TOKEN.encode()) or (t and pair_code_ok(t)):
-            self._cookie = f"{COOKIE}={TOKEN}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax" + ("; Secure" if self.TLS else "")
+            https = self.TLS or (tunnel and (self.headers.get("X-Forwarded-Proto") or "").strip().lower() == "https")  # 터널 바깥이 https 면 Secure
+            self._cookie = f"{COOKIE}={TOKEN}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax" + ("; Secure" if https else "")
             return True
         self._send(401, "unauthorized", "text/plain")
         return False
+
+    def _via_tunnel(self):
+        """터널·프록시를 거친 요청이면 True: 프록시 헤더가 하나라도 있거나 Host 가 터널 주소."""
+        names = {k.lower() for k in self.headers.keys()}
+        return (any(h in names for h in PROXY_HEADERS) or any(n.startswith(PROXY_PREFIXES) for n in names)
+                or tunnel_host(self.headers.get("Host", "")))
+
+    def _host_ok(self):
+        h = self.headers.get("Host", "")
+        return h in self.ALLOWED or tunnel_host(h)
 
     def _send(self, code, body, ctype="text/html; charset=utf-8", headers=None, csp=CSP):
         b = body.encode("utf-8") if isinstance(body, str) else body
@@ -615,7 +642,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, f.read(), ctype or mimetypes.guess_type(p)[0] or "application/octet-stream")
 
     def do_GET(self):
-        if self.headers.get("Host", "") not in self.ALLOWED:
+        if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
         u = urllib.parse.urlsplit(self.path)
         path, q = u.path, urllib.parse.parse_qs(u.query)
@@ -725,12 +752,16 @@ class H(BaseHTTPRequestHandler):
         return self._send(404, "not found", "text/plain")
 
     def do_POST(self):
-        if self.headers.get("Host", "") not in self.ALLOWED:
+        if not self._host_ok():
             return self._json(403, {"code": "forbidden"})
         if not self._gate(None, {}):  # POST 는 ?t= 로 쿠키를 받지 않음(쿠키만)
             return
         origin = self.headers.get("Origin")
-        if origin and urllib.parse.urlsplit(origin).netloc not in self.ALLOWED:
+        o = urllib.parse.urlsplit(origin).netloc if origin else None
+        if self._via_tunnel():  # 터널 요청은 Origin 필수, 그리고 Host 와 같아야 함(Origin 없는 POST 로 카드 허용 차단)
+            if not o or o != self.headers.get("Host", ""):
+                return self._json(403, {"code": "forbidden_origin"})
+        elif origin and o not in self.ALLOWED:
             return self._json(403, {"code": "forbidden_origin"})
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             return self._json(415, {"code": "json_only"})
