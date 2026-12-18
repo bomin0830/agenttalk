@@ -195,12 +195,12 @@ Relative paths are based on `root`. Empty means the default.
 > [!WARNING]
 > - **Permission cards are not a security boundary.** Other agents or programs running as the same user can forge an answer in the room files. The hook only accepts A (Allow) or B (Deny) chosen by the user (role=user), but commands that must be blocked should be blocked with Claude Code permission rules (deny).
 > - **Do not put the server behind a proxy or tunnel** (tailscale serve/funnel, ngrok, ssh -R, etc.). Requests then look like loopback to the server and open without a token. For other devices use only the method in "Access from a phone or another device".
+> - **Room messages and attachments are stored as plain files in the room folder, without encryption. Do not write password or token values in a room.** Secret masking on cards is also best effort and does not catch every format.
 
 <details>
 <summary><b>Allowed access and how data is stored</b></summary>
 
 - Binds to 0.0.0.0, but only loopback is allowed directly; the `remote_network` range needs the token cookie; everything else gets 403.
-- Room messages and attachments are stored as plain files in the room folder, without encryption. Do not write password or token values in a room.
 - Tokens, certificates and session state live in `state/` and are not committed (`.gitignore`).
 - Room data (`docs/`) is not committed either, except the user guide files.
 
