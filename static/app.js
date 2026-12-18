@@ -12,7 +12,7 @@ const ENG = LANG === 'en';
 const EN = {
   // index.html
   '진행중인 Task 열기': 'Open active tasks', '진행중인 Task 창 다시 열기': 'Reopen the active tasks panel', '진행중인 Task': 'Active tasks',
-  '새 결정·질문·완료·답장을 이 기기 알림으로 받기': 'Get alerts on this device for new decisions, questions, completions and replies', '알림 켜기': 'Alerts',
+  '새 결정·질문·완료·답장을 이 기기 알림으로 받기': 'Get alerts on this device for new decisions, questions, completions and replies', '알림 켜기': 'Notify',
   '추가': 'Add', '진행중인 Task 창 닫기': 'Close the active tasks panel', 'Task 키, 작업 제목, 에이전트 검색...': 'Search task key, title, agent...',
   '전체': 'All', '결정필요': 'Needs decision', '진행중': 'In progress', '결정필요 티켓 최상단 고정': 'Rooms needing a decision stay on top', '최신 메시지순': 'Newest first',
   '드래그하여 티켓 목록 넓이 조절': 'Drag to resize the task list', '이 방 대화 검색 (본문·인용·첨부 파일명)': 'Search this room (text, quotes, file names)',
@@ -106,17 +106,18 @@ const EN = {
   '끌어온 이미지를 파일로 받지 못했습니다. 저장 후 끌어다 놓거나 복사해서 Ctrl+V 해 주세요.': 'Could not get the dragged image as a file. Save it and drag it in, or copy it and press Ctrl+V.',
   '먼저 채팅방을 선택해 주세요.': 'Select a chat room first.',
 };
-const tr = (s, v) => (ENG && EN[s] != null ? EN[s] : s).replace(/\{(\w+)\}/g, (m, k) => v && k in v ? v[k] : m);
+const hasEn = k => Object.hasOwn(EN, k); // 'toString'·'constructor' 같은 글이 Object 기본 속성에 걸리지 않게
+const tr = (s, v) => (ENG && hasEn(s) ? EN[s] : s).replace(/\{(\w+)\}/g, (m, k) => v && k in v ? v[k] : m);
 // 서버가 만든 글은 en(영어판)을 함께 가진다 → English 모드면 덮어 보여 준다. 사람·에이전트가 쓴 글은 그대로
 const pvEn = s => ENG && s ? s.replace(/^\[결정요청\] /, '[Decision] ').replace(/^📷 사진$/, '📷 Photo') : s;
 function loc(m) {
   if (!ENG || !m) return m;
   const x = Object.assign({}, m, m.en || {});
   if (m.resolution && m.resolution.en) x.resolution = Object.assign({}, m.resolution, m.resolution.en);
-  if (m.quote) x.quote = Object.assign({}, m.quote, {text: pvEn(m.quote.text)});
+  if (m.quote) x.quote = Object.assign({}, m.quote, {text: pvEn(m.quote.textEn || m.quote.text)});
   return x;
 }
-const locRoom = r => !ENG || !r ? r : Object.assign({}, r, {title: r.titleEn || r.title, preview: r.previewEn || pvEn(r.preview),
+const locRoom = r => !ENG || !r ? r : Object.assign({}, r, {title: r.titleEn || r.title, preview: pvEn(r.previewEn || r.preview),
   pending: (r.pending || []).map(p => Object.assign({}, p, {title: p.titleEn || p.title}))});
 const docName = n => ENG ? n.replace(/^오늘 TODO /, 'Today TODO ').replace(/^지난 대화 /, 'Past chat ') : n;
 const skSrc = s => ENG ? tr(s).replace(/^플러그인 /, 'Plugin ') : s;
@@ -125,8 +126,8 @@ function trDom(root) {
   document.documentElement.lang = ENG ? 'en' : 'ko';
   if (!ENG) return;
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n; (n = w.nextNode());) { const k = n.nodeValue.trim(); if (k && EN[k] != null) n.nodeValue = n.nodeValue.replace(k, () => EN[k]); }
-  root.querySelectorAll('[title],[placeholder],[alt]').forEach(el => ['title', 'placeholder', 'alt'].forEach(a => { const v = el.getAttribute(a); if (v && EN[v] != null) el.setAttribute(a, EN[v]); }));
+  for (let n; (n = w.nextNode());) { const k = n.nodeValue.trim(); if (k && hasEn(k)) n.nodeValue = n.nodeValue.replace(k, () => EN[k]); }
+  root.querySelectorAll('[title],[placeholder],[alt]').forEach(el => ['title', 'placeholder', 'alt'].forEach(a => { const v = el.getAttribute(a); if (v && hasEn(v)) el.setAttribute(a, EN[v]); }));
 }
 
 const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -241,7 +242,7 @@ async function loadRooms() {
   try {
     const j = await api('/api/rooms');
     S.rooms = j.rooms.map(locRoom);
-    notifyNew(j.rooms);
+    notifyNew(S.rooms);
     if (!S.active || !S.rooms.some(r => r.key === S.active)) {
       const first = filtered()[0];
       if (S.active && !S.rooms.some(r => r.key === S.active)) S.active = null;

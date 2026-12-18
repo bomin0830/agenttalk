@@ -205,6 +205,8 @@ def fold(key):
             o = by[m["replyTo"]]
             x["quote"] = {"id": o["id"], "from": o.get("from"), "role": o.get("role"),
                           "text": snippet(o), "image": (o.get("images") or [None])[0]}
+            if o.get("en"):  # 서버가 만든 글을 인용하면 화면 English 모드용 영어판도(에이전트용 at.py 출력은 한글 그대로)
+                x["quote"]["textEn"] = snippet(dict(o, **o["en"]))
         out.append(x)
     return out
 
