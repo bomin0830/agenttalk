@@ -29,6 +29,20 @@ SECRET_RES = [
     (re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{6,}"), "***"),
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr|github_pat|xox[abposr]|glpat|AKIA)[A-Za-z0-9_\-]{6,}"), "***"),
     (re.compile(r"(?i)\b([\w\-]*(?:token|secret|passw(?:or)?d|pwd|api[_\-]?key|access[_\-]?key)[\w\-]*\s*[=:]\s*)(['\"]?)[^\s'\"&]+"), r"\1\2***"),
+    # 따옴표 JSON 키: "password": "x", "api_key": "x"
+    (re.compile(r'(?i)("[\w\-]*(?:passw(?:or)?d|pwd|secret|token|api[_\-]?key|access[_\-]?key)[\w\-]*"\s*:\s*")[^"]*'), r"\1***"),
+    # --password x, --token=x 등
+    (re.compile(r"(?i)(--(?:password|passwd|api-key|apikey|token|secret)[= ])(['\"]?)[^\s'\"]+"), r"\1\2***"),
+    # 접미사 환경변수: DB_PASS=x, MYSQL_PWD=x
+    (re.compile(r"\b([A-Z0-9_]*_(?:PASS|PWD|PASSWORD)\s*=\s*)(['\"]?)[^\s'\"]+"), r"\1\2***"),
+    # mysql -pPASS (붙여 쓴 암호)
+    (re.compile(r"(?i)(\b(?:mysql\w*|mariadb\w*)\b[^\n|;&]*?\s-p)(?=[^\s-])[^\s'\"]+"), r"\1***"),
+    # curl -u user:pass
+    (re.compile(r"((?:^|\s)(?:-u|--user)\s*['\"]?[^\s:'\"]+:)[^\s'\"]+"), r"\1***"),
+    # URL 안 user:pass@
+    (re.compile(r"(://[^\s/:@]+:)[^\s/@]+@"), r"\1***@"),
+    # JWT
+    (re.compile(r"\beyJ[A-Za-z0-9_\-]+\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*"), "***"),
 ]
 
 
@@ -49,16 +63,52 @@ def _short(v, n=60):
     return v[:n] + ("…" if len(v) > n else "")
 
 
+def _cut(v, n):
+    """본문용: n 자까지, 잘리면 「… (N자 생략)」."""
+    v = str(v or "")
+    return v if len(v) <= n else v[:n] + f"… ({len(v) - n}자 생략)"
+
+
+# 조심할 명령 표지(제목 앞에 붙임). 위에서부터 처음 맞는 것 하나
+DANGER = [
+    (re.compile(r"(?:^|[\s;&|(])(?:rm|rmdir|unlink|shred|trash)\s|\bfind\b.*\s-delete\b|\bgit\s+(?:clean|reset\s+--hard)"), "⚠ 지우기"),
+    (re.compile(r"(?:^|[\s;&|(])sudo\s"), "⚠ 관리자 권한"),
+    (re.compile(r"\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python3?|node)\b"), "⚠ 받은 내용 실행"),
+    (re.compile(r"\bgit\s+push\b"), "⚠ 인터넷에 올리기"),
+    (re.compile(r"(?:^|[\s;&|(])(?:chmod|chown)\s"), "⚠ 권한 바꾸기"),
+    (re.compile(r"(?<![0-9&>])>{1,2}(?!&)\s*(?!/dev/null)[^\s>&]"), "⚠ 파일 덮어쓰기"),
+]
+
+
+def _first_word(cmd):
+    """실제로 실행되는 첫 프로그램 이름(앞의 VAR=값·cd …&& 는 건너뜀)."""
+    for part in re.split(r"&&|\|\||;|\|", cmd):
+        words = [w for w in part.strip().split() if not re.match(r"^\w+=", w)]
+        if words and words[0] not in ("cd", "export"):
+            return os.path.basename(words[0].strip("'\""))
+    return (cmd.split() or ["?"])[0]
+
+
 def _describe(tool, inp):
     path = str(inp.get("file_path") or inp.get("notebook_path") or inp.get("path") or "")
     name = os.path.basename(path.rstrip("/")) or path
     if tool == "Bash":
         cmd = str(inp.get("command", ""))
-        return f"명령 실행: {_short(inp.get('description') or cmd)}", "`" + cmd[:1500] + "`"
+        warn = next((w for r, w in DANGER if r.search(cmd)), "")
+        fw, rest = _short(_first_word(cmd), 30), _short(cmd, 50)
+        title = (warn + " · " if warn else "") + f"명령 실행: {fw}" + (f" — {rest}" if rest != fw else "")
+        desc = _short(inp.get("description"), 200)
+        return title, (desc + "\n" if desc else "") + "`" + _cut(cmd, 1500) + "`"
     if tool == "Read":
         return f"파일 읽기: {name}", path
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
-        return f"파일 만들기·고치기: {name}", path
+        if tool == "Write":
+            body = inp.get("content")
+        elif tool == "MultiEdit":
+            body = "\n…\n".join(str(e.get("new_string") or "") for e in inp.get("edits") or [] if isinstance(e, dict))
+        else:
+            body = inp.get("new_string") if tool == "Edit" else inp.get("new_source")
+        return f"파일 만들기·고치기: {name}", path + ("\n```\n" + _cut(body, 800) + "\n```" if body else "")
     if tool in ("Glob", "Grep"):
         return f"파일 찾기: {_short(inp.get('pattern'))}", path
     if tool == "WebFetch":
@@ -89,27 +139,52 @@ def answer_of(m, ref):
     return None
 
 
-def tool_state(transcript, tool, inp):
-    """전사(jsonl)에서 이 권한 요청의 도구 호출 상태: (tool_use id 또는 None, 결과가 이미 있나).
-    권한 창은 hook 과 동시에 터미널에도 떠 있어, 사용자가 터미널에서 먼저 답하면 전사에 tool_result 가 생긴다."""
-    uid, done = None, set()
-    try:
-        with open(transcript, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    c = (json.loads(line).get("message") or {}).get("content")
-                except ValueError:
+class TranscriptWatch:
+    """전사(jsonl)를 보며 이 권한 요청의 도구 호출에 결과(tool_result)가 생겼는지 본다 — 터미널 권한 창에서 먼저 답했다는 뜻.
+    시작할 때 한 번 끝까지 읽어 이미 있던 tool_use id 와 결과를 기억하고, 그 뒤로는 늘어난 부분만 이어 읽는다.
+    이번 요청: 시작 때 결과가 없는(대기 중인) 같은 도구·입력의 tool_use, 없으면 그 뒤에 새로 생긴 것(이미 끝난 옛 호출과 헷갈리지 않게)."""
+
+    def __init__(self, path, tool, inp):
+        self.path, self.tool, self.inp, self.off = path, tool, inp, 0
+        self.seen, self.results, self.uid = set(), set(), None
+        self._read(first=True)
+        if not self.uid:
+            pending = [u for u in self._matches if u not in self.results]
+            self.uid = pending[-1] if pending else None
+
+    def _read(self, first=False):
+        self._matches = []
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.off)
+                data = f.read()
+        except (OSError, TypeError):
+            return
+        end = data.rfind(b"\n") + 1  # 다 쓰인 줄까지만(마지막 반쪽 줄은 다음에)
+        self.off += end
+        for line in data[:end].splitlines():
+            try:
+                c = (json.loads(line).get("message") or {}).get("content")
+            except (ValueError, AttributeError):
+                continue
+            for b in c if isinstance(c, list) else []:
+                if not isinstance(b, dict):
                     continue
-                for b in c if isinstance(c, list) else []:
-                    if not isinstance(b, dict):
-                        continue
-                    if b.get("type") == "tool_use" and b.get("name") == tool and b.get("input") == inp:
-                        uid = b.get("id")
-                    elif b.get("type") == "tool_result":
-                        done.add(b.get("tool_use_id"))
-    except (OSError, TypeError):
-        return None, False
-    return uid, bool(uid) and uid in done
+                if b.get("type") == "tool_use":
+                    new = b.get("id") not in self.seen
+                    self.seen.add(b.get("id"))
+                    if b.get("name") == self.tool and b.get("input") == self.inp:
+                        if first:
+                            self._matches.append(b.get("id"))
+                        elif new and not self.uid:
+                            self.uid = b.get("id")
+                elif b.get("type") == "tool_result":
+                    self.results.add(b.get("tool_use_id"))
+
+    def answered(self):
+        if not self.uid or self.uid not in self.results:
+            self._read()
+        return bool(self.uid) and self.uid in self.results
 
 
 def wait_answer(key, ref, wait, step=1.0, answered_elsewhere=None):
@@ -139,7 +214,7 @@ STATE = {"key": None, "card": None}  # 신호·오류 때 정리할 방·카드
 
 
 def attach_hint(key):
-    return f"tmux attach -t {tmux_agent.session_name(key)} (나올 때 Ctrl-b d)"
+    return f"{tmux_agent.attach_cmd(tmux_agent.session_name(key))} (나올 때 Ctrl-b d)"
 
 
 def close_card(note):
@@ -171,10 +246,11 @@ def main():
     STATE["key"] = key
     if key in store.FIXED:
         store.ensure_room(key, store.FIXED[key])
+    tp = data.get("transcript_path")
+    tw = TranscriptWatch(tp, data.get("tool_name"), data.get("tool_input")) if tp else None  # 시작 시점 전사부터 기억
     card = post_card(key, data.get("tool_name") or "?", data.get("tool_input"))
     STATE["card"] = card["id"]
-    tp, tool, inp = data.get("transcript_path"), data.get("tool_name"), data.get("tool_input")
-    ans = wait_answer(key, card["id"], config.PERM_WAIT, answered_elsewhere=(lambda: tool_state(tp, tool, inp)[1]) if tp else None)
+    ans = wait_answer(key, card["id"], config.PERM_WAIT, answered_elsewhere=tw.answered if tw else None)
     if ans == "TERMINAL":
         close_card("터미널 권한 창에서 먼저 답함")
         return
