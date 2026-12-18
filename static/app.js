@@ -54,10 +54,12 @@ async function api(path, body) {
   const opt = body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
   const r = await fetch(path, opt);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.code || ('http_' + r.status));
+  if (!r.ok) { const e = new Error(j.code || ('http_' + r.status)); e.detail = j.detail; throw e; }
   return j;
 }
 const enc = k => encodeURIComponent(k);
+const tmuxMode = () => S.cfg.mode === 'tmux'; // Orca 없이 tmux 로 에이전트를 띄우는 설치
+const errText = e => e.message === 'tmux_missing' ? e.detail : '실패: ' + e.message;
 
 // ---------- 시각 ----------
 function hm(ts) {
@@ -154,10 +156,11 @@ async function loadMsgs(scroll) {
 }
 function agentLabel(room) {
   const a = room.agent || {};
+  if (room.key === '_master') return `총괄 비서(${S.cfg.master}) — 여기에 쓰면 ${S.cfg.master}가 답하고, 필요하면 담당 에이전트를 만들어 줍니다`;
   if (room.fixed) return '고정 방';
   if (a.state === 'running') return room.alive ? '티켓 에이전트 감시 중' : '티켓 에이전트 실행됨(감시 대기)';
   if (a.state === 'leaving') return '나가는 중…';
-  if (a.state === 'requested') return `에이전트 생성 대기(${S.cfg.master}가 규칙 확인 뒤 띄움)`;
+  if (a.state === 'requested') return tmuxMode() ? '담당 에이전트를 띄우는 중…' : `에이전트 생성 대기(${S.cfg.master}가 규칙 확인 뒤 띄움)`;
   return '에이전트 없음';
 }
 // _master 방 위 master 감시 상태 한 줄. 둘 중 하나라도 꺼지면 꺼짐 + [감시 켜기]
@@ -186,7 +189,9 @@ function renderChat(scroll) {
    <div class="ch-r"><button class="ghost mob" data-act="mdocs" title="문서 보기">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="이 방 대화 검색">${icon('search')}<span>검색</span></button>
    ${room.fixed ? '' : `<button class="ghost" data-act="pin" data-k="${esc(room.key)}" title="왼쪽 목록 「고정 방」에 고정하거나 해제">${icon('pin')}<span>${r.pinned ? '고정 해제' : '고정'}</span></button>`}
    ${room.jira && S.cfg.jiraSite ? jiraHtml(room.jira) : ''}
-   ${!room.fixed && !['running', 'leaving', 'requested'].includes((room.agent || {}).state) ? `<button class="ghost" data-act="launch" title="master 방에 생성 요청을 올립니다(${esc(S.cfg.master)}가 규칙 확인 뒤 띄움)">${icon('play')}<span>에이전트 생성 요청</span></button>` : ''}
+   ${!room.fixed && room.source !== 'example' && !['running', 'leaving', 'requested'].includes((room.agent || {}).state) ? (tmuxMode()
+     ? `<button class="ghost" data-act="launch" title="이 방 전용 담당 에이전트를 바로 띄웁니다">${icon('play')}<span>에이전트 만들기</span></button>`
+     : `<button class="ghost" data-act="launch" title="master 방에 생성 요청을 올립니다(${esc(S.cfg.master)}가 규칙 확인 뒤 띄움)">${icon('play')}<span>에이전트 생성 요청</span></button>`) : ''}
    ${!room.fixed ? `<button class="ghost" data-act="openLeave" title="채팅방 나가기 및 에이전트 세션 정리">${icon('power')}<span>채팅방 나가기</span></button>` : ''}
    <button class="x" data-act="toggle" data-p="chat" title="채팅방 창 닫기">${icon('x')}</button></div>`;
   renderWatch(room.watchers);
@@ -907,6 +912,7 @@ function openDoc(path) {
 async function openAdd() {
   $('newKey').value = ''; $('newTitle').value = '';
   $('addModal').classList.remove('hidden');
+  if (tmuxMode()) $('newKey').nextElementSibling.textContent = '비워 두면 자동 번호로 방을 만들고 담당 에이전트를 바로 띄웁니다.';
   setTimeout(() => $('newKey').focus(), 50);
   if (!S.repos) { try { S.repos = (await api('/api/repos')).repos; } catch (e) { S.repos = []; } }
   $('newRepos').innerHTML = S.repos.map(r => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join('');
@@ -921,12 +927,13 @@ async function confirmAdd() {
     $('addModal').classList.add('hidden');
     await loadRooms();
     if (j.redirect) { await selectRoom(j.redirect); toast('티켓이 없어 master 방에서 먼저 논의합니다.'); }
-    else { await selectRoom(j.key); toast(j.existed ? `[${j.key}] 이미 있는 방으로 이동했습니다.` : `[${j.key}] 방을 열었습니다. 에이전트 생성 요청을 master 방에 올렸습니다.`); }
-  } catch (e) { toast('추가 실패: ' + e.message); }
+    else { await selectRoom(j.key); toast(j.existed ? `[${j.key}] 이미 있는 방으로 이동했습니다.` : j.launched ? `[${j.key}] 방을 열고 담당 에이전트를 띄우는 중입니다(10~20초).` : `[${j.key}] 방을 열었습니다. 에이전트 생성 요청을 master 방에 올렸습니다.`); }
+  } catch (e) { toast(e.message === 'tmux_missing' ? e.detail : '추가 실패: ' + e.message); }
 }
 function openLeave() {
   if (!S.room || S.room.fixed) return;
   $('leaveTitle').textContent = `[${S.room.key}] ${S.room.title}`;
+  if (tmuxMode()) $('leaveModal').querySelectorAll('.lv > div')[1].lastElementChild.innerHTML = '에이전트 작업 폴더는 <b>남겨 둠</b> — 만든 파일은 그대로';
   $('leaveModal').classList.remove('hidden');
 }
 async function confirmLeave() {
@@ -1251,9 +1258,9 @@ document.addEventListener('click', e => {
     jiraMenu, jiraSet: () => jiraSet(el.dataset.to), jiraClose: () => { S.jira.open = false; setTimeout(() => renderChat(false)); },
     stopTyping: () => { S.stopId = el.dataset.id; $('stopModal').classList.remove('hidden'); },
     closeStop: () => $('stopModal').classList.add('hidden'), confirmStop,
-    rewatch: async () => { try { await api('/api/master/rewatch', {}); toast(`${S.cfg.master} 터미널에 감시 켜기를 보냈습니다.`); }
-      catch (e) { toast({already_on: '이미 켜져 있습니다.', too_soon: '1분 안에 이미 보냈습니다.', no_master_terminal: `${S.cfg.master} 터미널을 찾지 못했습니다.`}[e.message] || '실패: ' + e.message); } },
-    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast('master 방에 에이전트 생성 요청을 올렸습니다.'); } catch (e) { toast('실패: ' + e.message); } },
+    rewatch: async () => { try { await api('/api/master/rewatch', {}); toast(tmuxMode() ? `${S.cfg.master}에게 감시 켜기를 보냈습니다(꺼져 있었으면 새로 띄움).` : `${S.cfg.master} 터미널에 감시 켜기를 보냈습니다.`); }
+      catch (e) { toast({already_on: '이미 켜져 있습니다.', too_soon: '1분 안에 이미 보냈습니다.', no_master_terminal: `${S.cfg.master} 터미널을 찾지 못했습니다.`}[e.message] || errText(e)); } },
+    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast(tmuxMode() ? '담당 에이전트를 띄우는 중입니다(10~20초).' : 'master 방에 에이전트 생성 요청을 올렸습니다.'); S.msgsSig = ''; loadMsgs(false); } catch (e) { toast(errText(e)); } },
   })[a]?.();
 });
 window.addEventListener('keydown', e => { // 중단 확인 창: Enter=중단(capture라 입력창 Enter 전송보다 먼저)
@@ -1365,7 +1372,7 @@ if (!isMob() && innerWidth < 1100) state.md.open = mdDefault = false; // 태블�
 initResizers(); syncPanels(); renderChat(false); renderDocs(); renderNotifBtn();
 { const k = (location.hash.match(/^#room=(.+)$/) || [])[1]; if (k) { history.replaceState(null, '', location.pathname); setMv('chat'); selectRoom(decodeURIComponent(k)); } } // 알림을 눌러 새 창으로 열림
 window.addEventListener('resize', syncPanels);
-api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); loadRooms(); }).catch(() => {});
+api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); loadRooms(); if (S.room) renderChat(false); }).catch(() => {}); // 설정(mode 등)보다 방이 먼저 열렸으면 머리줄 다시 그림
 loadRooms();
 setInterval(() => { loadRooms(); loadMsgs(false); }, 3000);
 setInterval(() => { if (S.active) loadDocs(); }, 10000);

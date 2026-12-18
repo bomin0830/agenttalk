@@ -45,6 +45,9 @@ FIXED_ROOMS.setdefault("_master", {"title": "master", "owner": MASTER, "worktree
 ORCA = get("orca", {})
 ORCA_ON = bool(ORCA.get("enabled", False))
 ORCA_BIN = ORCA.get("bin") or "orca"
+# 에이전트 작업 폴더(<폴더>/<키>). Orca 를 쓰면 설정값만(없으면 None), Orca 없이(tmux) 쓰면 기본 ~/agenttalk-work
+WORKSPACES = path("workspaces_dir") or (None if ORCA_ON else abspath("~/agenttalk-work"))
+PERM_WAIT = int(get("permission_wait_sec", 1800))  # 권한 카드 답을 기다리는 시간(초). 지나면 터미널 기본 창으로 넘김
 
 JIRA = get("jira", {})
 JIRA_SITE = (JIRA.get("site") or "").rstrip("/")

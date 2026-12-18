@@ -14,7 +14,7 @@ import config, store
 
 STATE = os.environ.get("AGENTTALK_HOOK_STATE", os.path.join(HERE, "state"))
 ERR = os.path.join(HERE, "hook-error.log")
-WORKSPACES = config.path("workspaces_dir")
+WORKSPACES = config.WORKSPACES
 IGNORE = ("Another Claude session sent a message", "<task-notification>", "<system-reminder>", "<agent-message",
           "<bash-input>", "<bash-stdout>", "<bash-stderr>", "<command-name>", "<local-command", "[Request interrupted",
           "[AgentTalk ", "AgentTalk 방 ", "<monitor", "Caveat:")

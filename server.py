@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store, at
+import config, store, at, tmux_agent, welcome
 
 PORT = int(os.environ.get("AGENTTALK_PORT") or config.get("port", 4900))
 TLS_PORT = int(os.environ.get("AGENTTALK_TLS_PORT", str(PORT + 1)))  # https(브라우저 알림용). 같은 핸들러·같은 _gate
@@ -540,7 +540,7 @@ class H(BaseHTTPRequestHandler):
             return self._file(CA_PEM, "application/x-x509-ca-cert")
         if path == "/api/config":  # 화면이 쓰는 설정(비밀값 없음)
             return self._json(200, {"root": store.ROOT, "roomsRel": os.path.relpath(store.ROOMS, store.ROOT) + "/",
-                                    "master": store.MASTER, "jiraSite": JIRA_SITE, "jiraTargets": JIRA_TARGETS,
+                                    "master": store.MASTER, "mode": "orca" if config.ORCA_ON else "tmux", "jiraSite": JIRA_SITE, "jiraTargets": JIRA_TARGETS,
                                     "docDirs": [d for d in (os.path.relpath(p, store.ROOT) for p in FILE_ROOTS) if not d.startswith(".")]})  # 글 속 경로 링크 대상
         if path == "/api/rooms":
             return self._json(200, {"rooms": with_avatars(store.list_rooms()), "now": store.now().isoformat(timespec="seconds")})
@@ -656,6 +656,15 @@ class H(BaseHTTPRequestHandler):
         except ValueError as e:
             return self._json(400, {"code": str(e)})
 
+    def tmux_missing(self):
+        """Orca 없이 쓰는데 tmux 가 없으면 쉬운 안내(409)를 보내고 True."""
+        try:
+            tmux_agent.tmux_bin()
+            return False
+        except tmux_agent.TmuxMissing as e:
+            self._json(409, {"code": "tmux_missing", "detail": str(e)})
+            return True
+
     def route(self, path, body):
         if path == "/api/rooms":
             title = clean(body.get("title"), 120)
@@ -663,6 +672,17 @@ class H(BaseHTTPRequestHandler):
             repos = [clean(r, 60) for r in body.get("repos") or [] if isinstance(r, str)][:10]
             if not title:
                 return self._json(400, {"code": "title_required"})
+            if not config.ORCA_ON:  # Orca 없이: 키가 없어도 방을 만들고 담당 에이전트를 바로 띄운다(tmux)
+                if key and not re.match(r"^[A-Z][A-Z0-9]+-\d+$", key):
+                    return self._json(400, {"code": "bad_key"})
+                if key and os.path.isdir(store.room_dir(key)):
+                    return self._json(200, {"ok": True, "key": key, "existed": True})
+                if self.tmux_missing():
+                    return
+                key, made = at.create_room(title, key or None, repos, agent=False)
+                if made:
+                    bg(lambda: at.launch(key), key, "에이전트 만들기")
+                return self._json(200, {"ok": True, "key": key, "existed": not made, "launched": made})
             if not key:  # 티켓 없음 → master 방에서 먼저 논의(사용자 결정)
                 m = store.post("_master", {"from": "user", "role": "user", "type": "TEXT",
                                            "text": f"새 작업 논의 요청 — 「{title}」(티켓 없음, 레포: {', '.join(repos) or '-'}). 방을 만들기 전에 범위를 같이 정해 줘. 정해지면 at.py create 로 방을 만들 것.", "kind": "new-task"})
@@ -702,6 +722,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(409, {"code": "already_on"})
             try:
                 h = at.master_rewatch()
+            except tmux_agent.TmuxMissing as e:
+                return self._json(409, {"code": "tmux_missing", "detail": str(e)})
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 return self._json(502, {"code": "send_failed", "detail": str(e)[:200]})
             if h == "skip":
@@ -732,6 +754,12 @@ class H(BaseHTTPRequestHandler):
         if act == "launch":  # 바로 띄우지 않고 _master 방에 생성 요청 한 줄만(실제 launch 는 master 전용)
             if key in store.FIXED:
                 return self._json(403, {"code": "fixed_room"})
+            if not config.ORCA_ON:  # Orca 없이: [에이전트 만들기]가 tmux 로 바로 띄운다
+                if self.tmux_missing():
+                    return
+                store.update_room(key, agent={"state": "requested"})
+                bg(lambda: at.launch(key), key, "에이전트 만들기")
+                return self._json(200, {"ok": True, "launched": True})
             return self._json(200, {"ok": True, "requested": at.request_agent(key, "화면 [에이전트 생성 요청]")})
         ms = store.messages(key)
         by = {x["id"]: x for x in ms}
@@ -830,6 +858,8 @@ if __name__ == "__main__":
     os.makedirs(store.ROOMS, exist_ok=True)
     for k, t in store.FIXED.items():
         store.ensure_room(k, t)
+    if not config.ORCA_ON:
+        welcome.seed()  # 처음 뜰 때(방이 비어 있을 때만) master 방 환영 글·예시 방(Orca 없이 쓰는 설치만)
     if config.ORCA_ON and config.JIRA.get("auto_rooms") and os.environ.get("AGENTTALK_JIRA", "1") == "1":
         threading.Thread(target=jira_loop, daemon=True).start()
     print(f"AgentTalk: http://localhost:{PORT}  방: {store.ROOMS}", flush=True)
