@@ -137,6 +137,6 @@ Keep the Jira token in `~/.config/agenttalk/jira.env` (mode 600), not in the con
 - **Do not put the server behind a proxy or tunnel** (tailscale serve/funnel, ngrok, ssh -R, etc.). Requests then look like loopback to the server and open without a token. For other devices use only the method in "Access from a phone or another device".
 - Room messages and attachments are stored as plain files in the room folder, without encryption. Do not write password or token values in a room.
 - Tokens, certificates and session state live in `state/` and are not committed (`.gitignore`).
-- Room data (`docs/`) is not committed either.
+- Room data (`docs/`) is not committed either, except the user guide files.
 
 License: MIT

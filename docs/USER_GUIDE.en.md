@@ -16,11 +16,13 @@ The screen has three panels.
 
 | Panel | Korean name | What it does |
 |---|---|---|
-| Left | 진행중인 Task (tasks in progress) | Room list. Tabs [전체] (all), [결정필요] (needs a decision), [진행중] (in progress). Rooms with cards to answer stay at the top |
+| Left | 진행중인 Task (tasks in progress) | Room list. Tabs [전체] (all), [결정필요] (needs a decision), [진행중] (in progress). The pinned room (master) is always at the top; below it, in the task list, rooms with cards to answer come first |
 | Middle | Chat room | The conversation with the agent |
 | Right | 생성된 Markdown 산출물 (generated Markdown documents) | Reads documents (.md) the agent made |
 
 ![Room screen](../screenshots/room.png)
+
+(This picture is from Orca mode, so some button names are different.)
 
 ## 2. Getting started
 
@@ -29,7 +31,7 @@ The screen has three panels.
 3. When the top of the master room shows "master 감시: 켜짐" (master watch: on), you are ready. If it shows "꺼짐" (off), press [감시 켜기] (turn on watch) next to it.
 4. Click "예시 방 — 이렇게 씁니다" (example room) in the left list to see what a room looks like. The example room has no real agent. When done, you can remove it with [채팅방 나가기] (leave room).
 
-To get browser notifications, press [알림 켜기] (turn on notifications) at the top left (shown only when your browser supports it). It notifies you of new decisions, questions, completions and replies.
+To get browser notifications, press [알림 켜기] (turn on notifications) at the top left (shown only when your browser supports notifications and you have not yet allowed or blocked them). It notifies you of new decisions, questions, completions and replies.
 
 ## 3. Creating a room
 
@@ -39,7 +41,7 @@ To get browser notifications, press [알림 켜기] (turn on notifications) at t
 2. In the "새 일 추가" (add a new task) dialog, type a task name (for example: plan a family trip).
 3. Press [만들고 들어가기] (create and enter).
 
-The room opens and its agent starts working within 10 to 20 seconds. The room name is set automatically from the date and a number, like `T-1218-1`. If a room with the same name already exists, no new room is made and you are taken to that room.
+The room opens and its agent starts working within 10 to 20 seconds. The room key is set automatically from the date and a number, like `T-1218-1`. If a room with the same task name (title) already exists, no new room is made and you are taken to that room.
 
 **Add an agent to a room without one**
 
@@ -81,7 +83,7 @@ When an agent wants to do something on your computer, it asks with a card.
 
 - Title: "허락이 필요해요 — …" (permission needed) followed by what it wants to do, such as "명령 실행" (run a command), "파일 만들기·고치기" (create or edit a file) or "인터넷 페이지 보기" (open a web page). The actual command or file content is shown below.
 - [허용] (Allow): let it do this once.
-- [거절] (Deny) or [반려] (reject): do not let it. The agent looks for another way or asks in the room. You can add a reason in the memo box.
+- [거절] (Deny) or [반려] (reject): do not let it. The agent looks for another way or asks in the room. Text in the memo box stays only in the room record and is not sent to the agent. To tell the agent why, deny first and then write a message in the room.
 
 Risky commands get a tag in front of the title.
 
@@ -112,7 +114,7 @@ Be careful:
 
 ### Decision cards
 
-When an agent needs you to choose, a "결정 요청 · 대기" (decision request, waiting) card appears. Rooms with cards to answer move to the top of the left list, and a "결정 필요" (decision needed) bar with [바로가기] (go to it) shows at the top of the room.
+When an agent needs you to choose, a "결정 요청 · 대기" (decision request, waiting) card appears. Rooms with cards to answer move to the top of the task list on the left (below the pinned room), and a "결정 필요" (decision needed) bar with [바로가기] (go to it) shows at the top of the room.
 
 - Pressing an option decides right away. The "권장" (recommended) mark shows the option the agent recommends.
 - On a "여러 개 선택 가능" (multiple choice) card, press several options, then [제출] (submit).
@@ -133,14 +135,15 @@ When one agent posts several cards at once, they are grouped into one card-sized
 
 | What you want | How |
 |---|---|
-| Stop the reply the agent is working on | X next to "답장 입력중" → [중단] (stop). In a room agent's room this really stops the work, and the agent reports where it stopped. In the master room it only sends a stop message |
+| Stop the reply the agent is working on | X next to "답장 입력중" → [중단] (stop). In a task room this really stops the work, and the agent reports where it stopped. In the master room it only sends a stop message |
 | Restart a stopped agent | [멈춤 — 다시 띄우기] (stopped — restart) at the top of the room. It restarts in the same folder, so files it made are kept |
 | master does not answer | [감시 켜기] (turn on watch) at the top of the master room. If master was not running, it is started |
 | Clean up a finished room | [채팅방 나가기] (leave room) → [나가기 및 에이전트 종료] (leave and stop agent). The agent stops and the conversation moves to the archive. Files the agent made (work folder) are kept |
 | Turn off the AgentTalk screen (server) | In a terminal: `~/agenttalk/stop.sh` |
-| After restarting your computer | Tell Claude Code: "`Turn AgentTalk in ~/agenttalk back on`" |
+| After restarting your computer | Tell Claude Code: "`Read ~/agenttalk/INSTALL.md and turn AgentTalk back on as described in step 7`" |
 
-- Files made by a room agent: the `~/agenttalk-work/<room name>` folder
+- `stop.sh` turns off only the screen (server). Agents inside tmux keep running. To stop them too, press [채팅방 나가기] (leave room) in each room.
+- Files made by a room agent: the `~/agenttalk-work/<room key>` folder
 - Archived conversations of rooms you left: `docs/rooms/_archive` inside the AgentTalk folder
 
 ## 7. Common problems
@@ -167,9 +170,12 @@ If it still does not work, paste the doctor output into Claude Code and ask it t
 
 Usually you do not need this. Use it only when you must answer a terminal permission prompt directly.
 
+- The "terminal" is a program where you type commands as text. On a Mac, open Spotlight (Cmd+Space) and search for "Terminal". Paste the command below into its window and press Enter.
+- The permission prompt shows numbered options such as `1. Yes`. Move the `❯` to the line you want with the ↑↓ arrow keys, then press Enter.
+
 ```sh
 tmux -L agenttalk attach -t agenttalk-master          # master
-tmux -L agenttalk attach -t agenttalk-<room name>     # room agent, e.g. agenttalk-T-1218-1
+tmux -L agenttalk attach -t agenttalk-<room key>      # room agent, e.g. agenttalk-T-1218-1
 ```
 
 To leave, press `Ctrl-b`, then `d`. Questions you type directly in this window and their answers are also posted to the room.

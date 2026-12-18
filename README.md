@@ -137,6 +137,6 @@ Jira 토큰은 설정 파일이 아니라 `~/.config/agenttalk/jira.env`(권한 
 - **프록시·터널(tailscale serve/funnel, ngrok, ssh -R 등) 뒤에 두지 말 것.** 서버에는 요청이 loopback에서 온 것으로 보여 토큰 없이 열린다. 다른 기기 접속은 위 「폰 등 다른 기기에서 접속」 방법만 쓴다.
 - 방 글·첨부는 암호화 없이 방 폴더 파일에 그대로 저장된다. 비밀번호·토큰 값은 방에 쓰지 않는다.
 - 토큰·인증서·세션 상태는 `state/`에 생기며 git에 넣지 않는다(`.gitignore`).
-- 방 데이터(`docs/`)도 git에 넣지 않는다.
+- 방 데이터(`docs/`)도 사용자 가이드 파일 빼고 git에 넣지 않는다.
 
 License: MIT
