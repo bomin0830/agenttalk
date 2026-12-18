@@ -119,7 +119,7 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 
 VPN 없이 터널 주소로 열 수도 있다. `tunnel_hosts`를 켠 경우에만 된다.
 
-1. `tunnel_hosts`에 터널 주소의 끝부분을 넣고 서버를 다시 띄운다. 예: `"tunnel_hosts": [".ngrok-free.app", ".ngrok.app", ".trycloudflare.com"]`. 기본값 `[]`이면 터널 주소로 온 요청은 모두 403.
+1. `tunnel_hosts`에 터널 주소의 끝부분을 넣고 서버를 다시 띄운다. 예: `"tunnel_hosts": [".ngrok-free.app", ".ngrok-free.dev", ".ngrok.app", ".trycloudflare.com"]`. ngrok은 계정·요금제에 따라 주소 끝부분이 다르니, ngrok이 준 주소에 맞는 끝부분을 넣는다. 기본값 `[]`이면 Host를 그대로 넘기는 터널(기본 설정)로 온 요청은 403, Host를 `localhost`로 바꿔 넘기는 터널로 온 요청은 토큰이 없으면 401.
 2. 서버의 http 포트로 터널을 연다: `ngrok http 4900` 또는 `cloudflared tunnel --url http://localhost:4900`. Host를 바꾸는 옵션(`--host-header`, `--http-host-header`)은 쓰지 않는다(쓰면 글쓰기·카드 답이 403으로 막힌다).
 3. 처음 한 번 `https://<터널 주소>/?t=<토큰>` 또는 `https://<터널 주소>/?t=<pair-code 6자리>`로 연다. 쿠키가 남아 다음부터는 `?t=` 없이 열린다.
 
@@ -130,7 +130,7 @@ VPN 없이 터널 주소로 열 수도 있다. `tunnel_hosts`를 켠 경우에�
 
 - 터널을 거친 요청은 이 컴퓨터 안에서 와도 토큰(쿠키·`?t=`)이 있어야 열린다. 터널이 붙이는 헤더(`X-Forwarded-For`·`Forwarded`·`CF-*`·`ngrok-*` 등)로 알아본다. 아이콘·manifest도 토큰 없이는 안 열린다.
 - 터널로 온 글쓰기·카드 답(POST)은 브라우저가 보내는 `Origin`이 터널 주소와 같을 때만 받는다. `Origin`이 없으면 거부한다.
-- 터널 바깥이 https(`X-Forwarded-Proto: https`)면 쿠키에 `Secure`가 붙는다.
+- 터널로 받은 쿠키에는 항상 `Secure`가 붙는다(`X-Forwarded-Proto` 값과 상관없음). 그래서 터널 주소는 https로 연다.
 
 > [!WARNING]
 > - 터널 주소를 남에게 알리지 말 것. 토큰은 비밀번호처럼 다루고, 쓰지 않을 때는 터널을 끈다.
@@ -191,7 +191,7 @@ Orca 모드에서 [+ 추가]에 티켓 키를 비우면 방을 만들지 않고 
 | `events_dir` | 없음 | 옛 로그 형식으로도 내보낼 폴더(없으면 끔) |
 | `extra_hosts` | `[]` | 폰 등 다른 기기에서 접속할 때 쓰는 IP·호스트 이름 |
 | `remote_network` | 없음(로컬만) | 토큰을 받고 접속을 허용할 대역(예: Tailscale `100.64.0.0/10`). `null`이면 로컬만 |
-| `tunnel_hosts` | `[]`(꺼짐) | 토큰을 받고 접속을 허용할 터널 주소 끝부분(예: `.ngrok-free.app`, `.trycloudflare.com`). `.app`처럼 이름 칸이 하나뿐인 값은 무시. 포트가 붙은 주소는 거부 |
+| `tunnel_hosts` | `[]`(꺼짐) | 토큰을 받고 접속을 허용할 터널 주소 끝부분(예: `.ngrok-free.app`, `.ngrok-free.dev`, `.trycloudflare.com`). `.app`처럼 이름 칸이 하나뿐인 값은 무시. 포트가 붙은 주소는 거부 |
 | `utc_offset_hours` | 9 | 시간 표시 기준 |
 | `jira.site` | 없음 | 예: `https://<사이트>.atlassian.net`. 비우면 Jira 버튼을 숨긴다. 채우면 `~/.config/agenttalk/jira.env` 토큰이 자동으로 쓰인다 |
 | `jira.transitions` | 비움 | 상태 바꾸기 메뉴의 목표 상태 id. 비운 항목은 숨김 |

@@ -24,7 +24,7 @@ TAILNET = ipaddress.ip_network(config.get("remote_network")) if config.get("remo
 PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-server", "forwarded",
                  "x-real-ip", "true-client-ip", "x-original-host", "via", "cdn-loop")
 PROXY_PREFIXES = ("cf-", "ngrok-", "x-ngrok", "tailscale-")
-# tunnel_hosts: 허용할 터널 호스트 이름 접미사(예 ".ngrok-free.app"). 기본 [](꺼짐) → 터널 주소 Host 는 403. 이름 칸 둘 이상인 접미사만 받는다(".app" 같은 건 무시)
+# tunnel_hosts: 허용할 터널 호스트 이름 접미사(예 ".ngrok-free.app", ".ngrok-free.dev"). 기본 [](꺼짐) → 터널 주소 Host 는 403. 이름 칸 둘 이상인 접미사만 받는다(".app" 같은 건 무시)
 TUNNEL_SUFFIXES = [s for s in ("." + str(s).strip().lower().lstrip(".") for s in config.get("tunnel_hosts", []))
                    if re.fullmatch(r"(\.[a-z0-9-]+){2,}", s)]
 _HOST_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")  # 소문자·숫자·-·점만(포트·@·대문자·끝 점·빈 이름 칸이면 불일치)
@@ -603,7 +603,7 @@ class H(BaseHTTPRequestHandler):
             return True
         t = (q.get("t") or [""])[0]
         if hmac.compare_digest(t.encode(), TOKEN.encode()) or (t and pair_code_ok(t)):
-            https = self.TLS or (tunnel and (self.headers.get("X-Forwarded-Proto") or "").strip().lower() == "https")  # 터널 바깥이 https 면 Secure
+            https = self.TLS or tunnel  # 터널 요청이면 바깥 프로토콜 헤더와 상관없이 항상 Secure
             self._cookie = f"{COOKIE}={TOKEN}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax" + ("; Secure" if https else "")
             return True
         self._send(401, "unauthorized", "text/plain")
@@ -630,6 +630,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", csp)
         self.end_headers()
         self.wfile.write(b)

@@ -119,7 +119,7 @@ With `orca.enabled: false` (default), agents run in tmux sessions. Requirements:
 
 You can also open it through a tunnel address without a VPN. This works only when `tunnel_hosts` is set.
 
-1. Put the ending of the tunnel address in `tunnel_hosts` and restart the server. Example: `"tunnel_hosts": [".ngrok-free.app", ".ngrok.app", ".trycloudflare.com"]`. With the default `[]`, every request to a tunnel address gets 403.
+1. Put the ending of the tunnel address in `tunnel_hosts` and restart the server. Example: `"tunnel_hosts": [".ngrok-free.app", ".ngrok-free.dev", ".ngrok.app", ".trycloudflare.com"]`. The ending of an ngrok address depends on your account and plan, so put the ending that matches the address ngrok gives you. With the default `[]`, requests through a tunnel that passes the Host unchanged (the default) get 403, and requests through a tunnel that rewrites the Host to `localhost` get 401 without the token.
 2. Open the tunnel to the server's http port: `ngrok http 4900` or `cloudflared tunnel --url http://localhost:4900`. Do not use options that rewrite the Host (`--host-header`, `--http-host-header`); with them, posting and answering cards are blocked with 403.
 3. The first time, open `https://<tunnel address>/?t=<token>` or `https://<tunnel address>/?t=<6-digit pair-code>`. A cookie is kept, so `?t=` is not needed after that.
 
@@ -130,7 +130,7 @@ You can also open it through a tunnel address without a VPN. This works only whe
 
 - A request that came through a tunnel needs the token (cookie or `?t=`) even though it arrives from this computer. The server recognizes it by the headers the tunnel adds (`X-Forwarded-For`, `Forwarded`, `CF-*`, `ngrok-*`, etc.). Icons and the manifest also need the token.
 - Posts and card answers (POST) through a tunnel are accepted only when the `Origin` the browser sends equals the tunnel address. A request without `Origin` is rejected.
-- If the outside of the tunnel is https (`X-Forwarded-Proto: https`), the cookie gets `Secure`.
+- A cookie issued through a tunnel always gets `Secure`, whatever `X-Forwarded-Proto` says. So open the tunnel address over https.
 
 > [!WARNING]
 > - Do not share the tunnel address. Treat the token like a password, and turn the tunnel off when you are not using it.
@@ -191,7 +191,7 @@ Relative paths are based on `root`. Empty means the default.
 | `events_dir` | none | Folder to also export the old log format to (off if empty) |
 | `extra_hosts` | `[]` | IPs and host names used when connecting from a phone or another device |
 | `remote_network` | none (local only) | Network range allowed with a token (e.g. Tailscale `100.64.0.0/10`). `null` = local only |
-| `tunnel_hosts` | `[]` (off) | Tunnel address endings allowed with a token (e.g. `.ngrok-free.app`, `.trycloudflare.com`). Values with only one label, such as `.app`, are ignored. Addresses with a port are rejected |
+| `tunnel_hosts` | `[]` (off) | Tunnel address endings allowed with a token (e.g. `.ngrok-free.app`, `.ngrok-free.dev`, `.trycloudflare.com`). Values with only one label, such as `.app`, are ignored. Addresses with a port are rejected |
 | `utc_offset_hours` | 9 | Time zone for displayed times |
 | `jira.site` | none | e.g. `https://<site>.atlassian.net`. Empty hides the Jira button. When set, the token in `~/.config/agenttalk/jira.env` is used |
 | `jira.transitions` | empty | Target status ids for the status menu. Empty entries are hidden |
