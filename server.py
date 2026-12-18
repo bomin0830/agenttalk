@@ -198,6 +198,27 @@ def master_watchers(within=90):
     return out
 
 
+_launch_guard = threading.Lock()
+_launch_locks = {}
+LAUNCH_GRACE = 60  # 초: 띄우기 시작 뒤 이 시간 안에는 다시 띄우지 않고, 화면도 「멈춤」으로 보지 않는다
+
+
+def start_launch(key):
+    """(tmux 설치) 방 에이전트 띄우기를 한 번만 시작한다. 반환: 시작했으면 None, 아니면 409 code."""
+    with _launch_guard:
+        lock = _launch_locks.setdefault(key, threading.Lock())
+    with lock:
+        info = store.room_info(key) or {}
+        a = info.get("agent") or {}
+        if time.time() - float(a.get("launchingAt") or 0) < LAUNCH_GRACE:
+            return "already_launching"
+        if a.get("state") in ("requested", "running") and session_alive(key, info):
+            return "already_running"
+        store.update_room(key, agent={"state": "requested", "launchingAt": time.time()})
+    bg(lambda: at.launch(key), key, "에이전트 만들기")
+    return None
+
+
 def session_alive(key, info):
     """(tmux 설치) 그 방 에이전트 tmux 세션이 살아 있나. Orca·고정 방은 None(화면에서 쓰지 않음)."""
     if config.ORCA_ON or key.startswith("_"):
@@ -688,7 +709,7 @@ class H(BaseHTTPRequestHandler):
                     return
                 key, made = at.create_room(title, key or None, repos, agent=False)
                 if made:
-                    bg(lambda: at.launch(key), key, "에이전트 만들기")
+                    start_launch(key)
                 return self._json(200, {"ok": True, "key": key, "existed": not made, "launched": made})
             if not key:  # 티켓 없음 → master 방에서 먼저 논의(사용자 결정)
                 m = store.post("_master", {"from": "user", "role": "user", "type": "TEXT",
@@ -764,11 +785,9 @@ class H(BaseHTTPRequestHandler):
             if not config.ORCA_ON:  # Orca 없이: [에이전트 만들기]가 tmux 로 바로 띄운다
                 if self.tmux_missing():
                     return
-                info = store.room_info(key) or {}
-                if (info.get("agent") or {}).get("state") in ("requested", "running") and session_alive(key, info):
-                    return self._json(409, {"code": "already_running"})
-                store.update_room(key, agent={"state": "requested"})
-                bg(lambda: at.launch(key), key, "에이전트 만들기")
+                code = start_launch(key)
+                if code:
+                    return self._json(409, {"code": code})
                 return self._json(200, {"ok": True, "launched": True})
             return self._json(200, {"ok": True, "requested": at.request_agent(key, "화면 [에이전트 생성 요청]")})
         ms = store.messages(key)

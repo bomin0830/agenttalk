@@ -59,7 +59,9 @@ async function api(path, body) {
 }
 const enc = k => encodeURIComponent(k);
 const tmuxMode = () => S.cfg.mode === 'tmux'; // Orca 없이 tmux 로 에이전트를 띄우는 설치
-const stalled = room => tmuxMode() && !room.fixed && room.sessionAlive === false && ['running', 'requested'].includes((room.agent || {}).state); // 세션이 죽었는데 상태만 남은 방
+const launching = a => !!a.launchingAt && Date.now() / 1000 - a.launchingAt < 60; // 띄우기 시작 뒤 60초(서버 LAUNCH_GRACE)
+// 세션이 죽었는데 상태만 남은 방. requested 는 실제로 띄우기를 시작한 방(launchingAt)만 — request-agent 요청만 있는 방은 아님
+const stalled = room => { const a = room.agent || {}; return tmuxMode() && !room.fixed && room.sessionAlive === false && !launching(a) && (a.state === 'running' || (a.state === 'requested' && !!a.launchingAt)); };
 const errText = e => e.message === 'tmux_missing' ? e.detail : '실패: ' + e.message;
 
 // ---------- 시각 ----------
@@ -162,7 +164,7 @@ function agentLabel(room) {
   if (stalled(room)) return '에이전트 멈춤 — [다시 띄우기]를 눌러 주세요';
   if (a.state === 'running') return room.alive ? '티켓 에이전트 감시 중' : '티켓 에이전트 실행됨(감시 대기)';
   if (a.state === 'leaving') return '나가는 중…';
-  if (a.state === 'requested') return tmuxMode() ? '담당 에이전트를 띄우는 중…' : `에이전트 생성 대기(${S.cfg.master}가 규칙 확인 뒤 띄움)`;
+  if (a.state === 'requested') return tmuxMode() && a.launchingAt ? '담당 에이전트를 띄우는 중…' : `에이전트 생성 대기(${S.cfg.master}가 규칙 확인 뒤 띄움)`;
   return '에이전트 없음';
 }
 // _master 방 위 master 감시 상태 한 줄. 둘 중 하나라도 꺼지면 꺼짐 + [감시 켜기]
@@ -1270,7 +1272,7 @@ document.addEventListener('click', e => {
     closeStop: () => $('stopModal').classList.add('hidden'), confirmStop,
     rewatch: async () => { try { await api('/api/master/rewatch', {}); toast(tmuxMode() ? `${S.cfg.master}에게 감시 켜기를 보냈습니다(꺼져 있었으면 새로 띄움).` : `${S.cfg.master} 터미널에 감시 켜기를 보냈습니다.`); }
       catch (e) { toast({already_on: '이미 켜져 있습니다.', too_soon: '1분 안에 이미 보냈습니다.', no_master_terminal: `${S.cfg.master} 터미널을 찾지 못했습니다.`}[e.message] || errText(e)); } },
-    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast(tmuxMode() ? '담당 에이전트를 띄우는 중입니다(10~20초).' : 'master 방에 에이전트 생성 요청을 올렸습니다.'); S.msgsSig = ''; loadMsgs(false); } catch (e) { toast(e.message === 'already_running' ? '이미 에이전트가 떠 있습니다.' : errText(e)); } },
+    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast(tmuxMode() ? '담당 에이전트를 띄우는 중입니다(10~20초).' : 'master 방에 에이전트 생성 요청을 올렸습니다.'); S.msgsSig = ''; loadMsgs(false); } catch (e) { toast({already_running: '이미 에이전트가 떠 있습니다.', already_launching: '이미 띄우는 중입니다. 1분쯤 기다려 주세요.'}[e.message] || errText(e)); } },
   })[a]?.();
 });
 window.addEventListener('keydown', e => { // 중단 확인 창: Enter=중단(capture라 입력창 Enter 전송보다 먼저)
