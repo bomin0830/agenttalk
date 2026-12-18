@@ -174,10 +174,8 @@ Usually you do not need this. Use it only when you must answer a terminal permis
 - The "terminal" is a program where you type commands as text. On a Mac, open Spotlight (Cmd+Space) and search for "Terminal".
 - What to paste: copy the `tmux -L agenttalk attach -t …` command from the notice left in the room exactly as it is, paste it, and press Enter. If you type it yourself, use one of the commands below, and replace `<room key>` with the actual room key, removing the `<` `>` too.
 
-```sh
-tmux -L agenttalk attach -t agenttalk-master          # master
-tmux -L agenttalk attach -t agenttalk-<room key>      # room agent, e.g. agenttalk-T-1218-1
-```
+  - master: `tmux -L agenttalk attach -t agenttalk-master`
+  - Room agent: `tmux -L agenttalk attach -t agenttalk-<room key>` (e.g. `agenttalk-T-1218-1`)
 
 - The permission prompt shows numbered options such as `1. Yes`. The `❯` cursor starts on "1. Yes", so pressing Enter right after opening the window allows it at once. Read the prompt first.
 - Move the `❯` to the line you want with the ↑↓ arrow keys, then press Enter. Do not pick option 2 (the choice that stops asking about the same thing later). To deny, press Esc.

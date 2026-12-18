@@ -173,10 +173,8 @@ python3 ~/agenttalk/at.py doctor
 - 「터미널」은 명령을 글자로 치는 프로그램입니다. 맥에서는 Spotlight(Cmd+Space)에서 「터미널」을 검색해 엽니다.
 - 붙여 넣을 명령: 방에 남은 안내 글의 `tmux -L agenttalk attach -t …` 명령을 그대로 복사해 붙여 넣고 Enter를 누르세요. 직접 칠 때는 아래 명령 중 하나를 쓰고, `<방 키>`는 `<` `>`까지 지우고 실제 방 키로 바꿉니다.
 
-```sh
-tmux -L agenttalk attach -t agenttalk-master        # master
-tmux -L agenttalk attach -t agenttalk-<방 키>        # 담당 에이전트, 예: agenttalk-T-1218-1
-```
+  - master: `tmux -L agenttalk attach -t agenttalk-master`
+  - 담당 에이전트: `tmux -L agenttalk attach -t agenttalk-<방 키>` (예: `agenttalk-T-1218-1`)
 
 - 권한 창에는 `1. Yes`처럼 번호 붙은 선택지가 나옵니다. `❯` 커서는 처음에 「1. Yes」에 있어서, 창을 열자마자 Enter를 누르면 바로 허용됩니다. 먼저 내용을 읽으세요.
 - ↑↓ 화살표로 고를 줄에 `❯`를 옮긴 뒤 Enter를 누릅니다. 2번(이후 같은 일을 묻지 않게 하는 선택)은 고르지 마세요. 거절하려면 Esc를 누릅니다.
