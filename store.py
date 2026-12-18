@@ -200,11 +200,13 @@ def fold(key):
             r = res.get(m["id"])
             x["status"] = r["result"] if r else "PENDING"
             if r:
-                x["resolution"] = {k: r.get(k) for k in ("result", "choice", "choices", "note", "ts", "from")}
+                x["resolution"] = {k: r.get(k) for k in ("result", "choice", "choices", "note", "ts", "from", "en")}
         if m.get("replyTo") and m["replyTo"] in by:
             o = by[m["replyTo"]]
             x["quote"] = {"id": o["id"], "from": o.get("from"), "role": o.get("role"),
                           "text": snippet(o), "image": (o.get("images") or [None])[0]}
+            if o.get("en"):  # 서버가 만든 글을 인용하면 화면 English 모드용 영어판도(에이전트용 at.py 출력은 한글 그대로)
+                x["quote"]["textEn"] = snippet(dict(o, **o["en"]))
         out.append(x)
     return out
 
@@ -295,14 +297,16 @@ def summary(key):
     pending = [m for m in ms if m["type"] == "DECISION" and m["status"] == "PENDING"]
     last = ms[-1] if ms else None
     unread = sum(1 for m in ms if m["id"] > read and m.get("role") != "user")
-    return {"key": key, "title": info.get("title", key), "fixed": bool(info.get("fixed")),
+    return {"key": key, "title": info.get("title", key), "titleEn": info.get("titleEn"), "fixed": bool(info.get("fixed")),
             "pinned": key in FIXED or bool(info.get("pinned")), "repos": info.get("repos", []),
             "jira": info.get("jira"), "agentState": (info.get("agent") or {}).get("state", "none"),
             "lastTs": last["ts"] if last else info.get("createdAt", ""), "lastId": last["id"] if last else "",
             "lastRole": last.get("role", "") if last else "", "lastFrom": last.get("from", "") if last else "",
             "lastType": last.get("type", "") if last else "",
             "preview": snippet(last) if last else "새 채팅방이 개설되었습니다.",
-            "unread": unread, "pending": [{"id": m["id"], "title": re.sub(r"\s+", " ", m.get("title") or m.get("text") or "")[:80]} for m in pending],
+            "previewEn": snippet(dict(last, **last["en"])) if last and last.get("en") else None,  # 화면 English 모드용(서버가 만든 글만 en 을 가짐)
+            "unread": unread, "pending": [{"id": m["id"], "title": re.sub(r"\s+", " ", m.get("title") or m.get("text") or "")[:80],
+                                           "titleEn": (m.get("en") or {}).get("title")} for m in pending],
             "agents": sorted({m.get("from") for m in ms if m.get("role") == "agent" and m.get("from")}),
             "typing": [x["agent"] for x in typing(key)]}
 

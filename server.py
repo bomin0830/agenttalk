@@ -480,13 +480,17 @@ def save_files(key, items):
     return out
 
 
+WHAT_EN = {"에이전트 만들기": "Create agent", "방 나가기": "Leave room", "에이전트 중단": "Stop agent"}  # 화면 English 모드용
+
+
 def bg(fn, key, what):
     def run():
         try:
             fn()
         except Exception as e:
             try:
-                store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": f"{what} 실패: {str(e)[:300]}"})
+                store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": f"{what} 실패: {str(e)[:300]}",
+                                 "en": {"text": f"{WHAT_EN.get(what, what)} failed: {str(e)[:300]}"}})
             except Exception:
                 pass
     threading.Thread(target=run, daemon=True).start()
@@ -777,7 +781,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "key": key, "existed": not made, "launched": made})
             if not key:  # 티켓 없음 → master 방에서 먼저 논의(사용자 결정)
                 m = store.post("_master", {"from": "user", "role": "user", "type": "TEXT",
-                                           "text": f"새 작업 논의 요청 — 「{title}」(티켓 없음, 레포: {', '.join(repos) or '-'}). 방을 만들기 전에 범위를 같이 정해 줘. 정해지면 at.py create 로 방을 만들 것.", "kind": "new-task"})
+                                           "text": f"새 작업 논의 요청 — 「{title}」(티켓 없음, 레포: {', '.join(repos) or '-'}). 방을 만들기 전에 범위를 같이 정해 줘. 정해지면 at.py create 로 방을 만들 것.", "kind": "new-task",
+                                           "en": {"text": f"New task discussion — \"{title}\" (no ticket, repos: {', '.join(repos) or '-'}). Let's agree on the scope before creating a room."}})
                 bridge_user("_master", m, {})
                 return self._json(200, {"ok": True, "redirect": "_master"})
             if not re.match(r"^[A-Z][A-Z0-9]+-\d+$", key):
@@ -868,7 +873,8 @@ class H(BaseHTTPRequestHandler):
             if who == key:  # 티켓 에이전트(그 방 전용 세션)만 실제로 끊는다. master·고정 방 담당은 글로만
                 def intr():
                     if at.interrupt_agent(key, ref) is None:
-                        store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": "중단: 에이전트 터미널을 못 찾아 중단 글만 남김"})
+                        store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": "중단: 에이전트 터미널을 못 찾아 중단 글만 남김",
+                                         "en": {"text": "Stop: could not find the agent terminal, so only the stop message was left"}})
                 bg(intr, key, "에이전트 중단")
             return self._json(200, {"ok": True, "id": saved["id"], "interrupt": who == key})
         if act == "messages":

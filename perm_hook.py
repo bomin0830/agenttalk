@@ -153,13 +153,39 @@ def _describe(tool, inp):
     return f"도구 사용: {tool}", "\n".join(lines)
 
 
+# 화면 English 모드용: 제목 앞머리(조심 표지 · 할 일)만 영어로. 뒤의 파일 이름·명령은 그대로
+WHAT_EN = {"⚠ AgentTalk 우회": "⚠ AgentTalk bypass", "⚠ 사용자 답 대신하기": "⚠ Answering for the user", "⚠ 지우기": "⚠ Delete",
+           "⚠ 받은 내용 실행": "⚠ Run downloaded code", "⚠ 관리자 권한": "⚠ Admin rights", "⚠ 인터넷에 올리기": "⚠ Upload to the internet",
+           "⚠ 키체인·비밀번호": "⚠ Keychain/passwords", "⚠ 다른 앱 조종": "⚠ Control other apps", "⚠ 프로그램 끄기": "⚠ Kill programs",
+           "⚠ 권한 바꾸기": "⚠ Change permissions", "⚠ 파일 덮어쓰기": "⚠ Overwrite files",
+           "명령 실행: ": "Run command: ", "파일 읽기: ": "Read file: ", "파일 만들기·고치기: ": "Create/edit file: ", "파일 찾기: ": "Find files: ",
+           "인터넷 페이지 보기: ": "Open web page: ", "인터넷 검색: ": "Web search: ", "도구 사용: ": "Use tool: "}
+
+
+def what_en(what):
+    head = ""
+    for ko, en in WHAT_EN.items():  # 조심 표지(「⚠ … · 」)
+        if ko.startswith("⚠") and what.startswith(ko + " · "):
+            head, what = en + " · ", what[len(ko) + 3:]
+            break
+    for ko, en in WHAT_EN.items():  # 할 일
+        if what.startswith(ko):
+            what = en + what[len(ko):]
+            break
+    return head + what
+
+
 def post_card(key, tool, inp):
     what, detail = describe(tool, inp)
     return store.post(key, {"from": store.fixed_owner(key) if key in store.FIXED else key, "role": "agent", "type": "DECISION",
                             "permReq": tool, "title": f"허락이 필요해요 — {what}",
                             "text": f"에이전트가 이 일을 하려고 허락을 구합니다.\n{detail}".strip(),
                             "options": [{"key": "A", "label": "허용", "recommended": False, "why": "이번 한 번 하게 둡니다"},
-                                        {"key": "B", "label": "거절", "recommended": False, "why": "하지 않게 합니다"}]})
+                                        {"key": "B", "label": "거절", "recommended": False, "why": "하지 않게 합니다"}],
+                            "en": {"title": f"Permission needed — {what_en(what)}",
+                                   "text": f"The agent is asking permission to do this.\n{detail}".strip(),
+                                   "options": [{"key": "A", "label": "Allow", "recommended": False, "why": "Let it do this once"},
+                                               {"key": "B", "label": "Deny", "recommended": False, "why": "Do not let it do this"}]}})
 
 
 def answer_of(m, ref):
@@ -239,6 +265,10 @@ def wait_text(sec):
     return f"{sec // 60}분" if sec >= 60 else f"{sec}초"
 
 
+def wait_text_en(sec):
+    return f"{sec // 60} min" if sec >= 60 else f"{sec} sec"
+
+
 def output(answer):
     d = {"behavior": "allow"} if answer == "ALLOW" else {"behavior": "deny", "message": "사용자가 AgentTalk 방에서 거절했습니다. 다른 방법을 찾거나 방에 물어보세요."}
     return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": d}}
@@ -247,25 +277,26 @@ def output(answer):
 STATE = {"key": None, "card": None}  # 신호·오류 때 정리할 방·카드
 
 
-def attach_hint(key):
-    return f"{tmux_agent.attach_cmd(tmux_agent.session_name(key))} (나올 때 Ctrl-b d)"
+def attach_hint(key, en=False):
+    return f"{tmux_agent.attach_cmd(tmux_agent.session_name(key))} " + ("(press Ctrl-b d to leave)" if en else "(나올 때 Ctrl-b d)")
 
 
-def close_card(note):
+def close_card(note, note_en=""):
     """열린 카드를 닫는다(사용자 답이 아직 없을 때만)."""
     key, card = STATE["key"], STATE["card"]
     ms = store.messages(key) if key and card else []
     d = next((m for m in ms if m["id"] == card), None)
     if not (key and card) or any(m.get("ref") == card and store.resolves(m, d) for m in ms):
         return False
-    store.post(key, {"from": "system", "role": "system", "type": "RESOLVE", "ref": card, "result": "CLOSED", "note": note})
+    store.post(key, {"from": "system", "role": "system", "type": "RESOLVE", "ref": card, "result": "CLOSED", "note": note,
+                     "en": {"note": note_en or note}})
     return True
 
 
 def on_signal(signum, frame):
     """Claude Code 가 hook 을 끝낼 때(터미널 창에서 먼저 답함·세션 종료·중단): 카드를 닫고 끝낸다."""
     try:
-        close_card("터미널에서 먼저 답했거나 에이전트가 멈춰 닫힘")
+        close_card("터미널에서 먼저 답했거나 에이전트가 멈춰 닫힘", "Closed: answered in the terminal first, or the agent stopped")
     finally:
         os._exit(0)
 
@@ -288,15 +319,17 @@ def main():
     STATE["card"] = card["id"]
     ans = wait_answer(key, card["id"], config.PERM_WAIT, answered_elsewhere=tw.answered if tw else None)
     if ans == "TERMINAL":
-        close_card("터미널 권한 창에서 먼저 답함")
+        close_card("터미널 권한 창에서 먼저 답함", "Answered first in the terminal permission prompt")
         return
     if ans:
         print(json.dumps(output(ans)))
         return
-    close_card("시간이 지나 닫힘 — 터미널 창에서 답해야 함")
+    close_card("시간이 지나 닫힘 — 터미널 창에서 답해야 함", "Closed after timeout — answer in the terminal")
     store.post(key, {"from": "system", "role": "system", "type": "TEXT",
                      "text": f"권한 카드에 {wait_text(config.PERM_WAIT)} 동안 답이 없어 카드를 닫았습니다. "
-                             f"에이전트 터미널의 권한 창은 그대로 떠 있어 거기서 답해야 이어집니다: {attach_hint(key)}"})
+                             f"에이전트 터미널의 권한 창은 그대로 떠 있어 거기서 답해야 이어집니다: {attach_hint(key)}",
+                     "en": {"text": f"No answer to the permission card for {wait_text_en(config.PERM_WAIT)}, so the card was closed. "
+                                    f"The permission prompt is still open in the agent terminal; answer there to continue: {attach_hint(key, True)}"}})
 
 
 def report_error():
@@ -304,9 +337,10 @@ def report_error():
     key = STATE["key"]
     if not key:
         return
-    close_card("오류로 닫힘 — 터미널 창에서 답해야 함")
+    close_card("오류로 닫힘 — 터미널 창에서 답해야 함", "Closed by an error — answer in the terminal")
     store.post(key, {"from": "system", "role": "system", "type": "TEXT",
-                     "text": f"권한 카드를 올리다 오류가 났습니다. 터미널에 권한 창이 떠 있어요: {attach_hint(key)}"})
+                     "text": f"권한 카드를 올리다 오류가 났습니다. 터미널에 권한 창이 떠 있어요: {attach_hint(key)}",
+                     "en": {"text": f"An error occurred while posting the permission card. The permission prompt is open in the terminal: {attach_hint(key, True)}"}})
 
 
 if __name__ == "__main__":
