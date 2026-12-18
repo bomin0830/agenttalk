@@ -219,6 +219,70 @@ def start_launch(key):
     return None
 
 
+# (tmux) 감시가 꺼진 채 사용자 글이 오면 에이전트 창에 한 줄 보내 다시 켜게 한다.
+# 글은 「[AgentTalk 」로 시작한다(hook_chatlog 가 사용자 글로 방에 적지 않는 표시).
+# 터미널 권한 창에서 Esc 를 누르면 진행 중 턴과 함께 백그라운드 watch 도 멈춰, 그대로면 글이 전달되지 않는다.
+NUDGE_STALE = 90      # 초: 감시 갱신이 이보다 오래되면 꺼진 것으로 본다(watch 는 2초마다 갱신)
+NUDGE_AFTER = 30      # 초: 글이 올라오고 이만큼 지나도 안 받아 갔을 때만
+NUDGE_COOLDOWN = 180  # 초: 같은 세션에 다시 보내기까지
+NUDGE_TEXT = ("[AgentTalk 감시 켜기] 새 글이 있어요. 사용자 글 감시(at.py watch … --until-event)가 꺼져 있으면 규칙대로 Bash 백그라운드로 다시 켜고 "
+              "새 글을 처리해 주세요(이미 켜져 있으면 새로 켜지 말 것).")
+_nudged = {}
+_nudge_lock = threading.Lock()
+
+
+def _age(p):
+    try:
+        return time.time() - int(open(p).read().strip())
+    except (OSError, ValueError):
+        return float("inf")
+
+
+def watch_target(key):
+    """그 방 사용자 글을 받는 쪽: (tmux 세션, 감시 심장박동 파일, 커서 파일, 권한 카드가 뜨는 방)."""
+    info = store.room_info(key) or {}
+    if not key.startswith("_") and at.has_agent(key):
+        d = store.room_dir(key)
+        return (info.get("agent") or {}).get("tmux") or tmux_agent.session_name(key), os.path.join(d, ".watch-agent"), os.path.join(d, ".cursor-agent"), key
+    return (tmux_agent.session_name("_master"), os.path.join(store.ROOMS, f".watch-{store.MASTER}-all"),
+            os.path.join(store.room_dir(key), f".cursor-{store.MASTER}-all"), "_master")
+
+
+def perm_pending(room):
+    ms = store.messages(room)
+    by = {m["id"]: m for m in ms}
+    done = {m.get("ref") for m in ms if m["type"] == "RESOLVE" and store.resolves(m, by.get(m.get("ref")))}
+    return any(m.get("permReq") and m["id"] not in done for m in ms)
+
+
+def nudge_watch(key, mid, limit=600, step=5):
+    """사용자 글 mid 를 담당이 받아 갈 때까지 지켜보다, 감시가 꺼져 있고 세션은 살아 있으면 한 번 「감시 다시 켜기」를 보낸다."""
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        time.sleep(step)
+        try:
+            sess, hb, cur_p, perm_room = watch_target(key)
+            try:
+                if open(cur_p).read().strip() >= mid:
+                    return  # 받아 감
+            except OSError:
+                pass
+            if time.time() - t0 < NUDGE_AFTER or _age(hb) < NUDGE_STALE:
+                continue
+            if not tmux_agent.alive(sess):
+                return  # 세션이 없으면 화면의 「멈춤 — 다시 띄우기」에 맡김
+            if perm_pending(perm_room) or "Do you want" in tmux_agent.screen(sess):
+                continue  # 권한 창이 떠 있을 때 글자를 넣으면 창의 선택지로 들어간다
+            with _nudge_lock:
+                if time.time() - _nudged.get(sess, 0) < NUDGE_COOLDOWN:
+                    return
+                _nudged[sess] = time.time()
+            tmux_agent.send_text(sess, NUDGE_TEXT)
+            return
+        except Exception:
+            return
+
+
 def session_alive(key, info):
     """(tmux 설치) 그 방 에이전트 tmux 세션이 살아 있나. Orca·고정 방은 None(화면에서 쓰지 않음)."""
     if config.ORCA_ON or key.startswith("_"):
@@ -829,6 +893,8 @@ class H(BaseHTTPRequestHandler):
             except OSError:
                 pass
             bridge_user(key, saved, by)
+            if not config.ORCA_ON:
+                threading.Thread(target=nudge_watch, args=(key, saved["id"]), daemon=True).start()
             info = store.room_info(key) or {}
             if not key.startswith("_") and (info.get("agent") or {}).get("state") in ("none", None) and info.get("source") == "jira":
                 at.request_agent(key, "Jira 자동 개설 방 첫 글")  # 바로 띄우지 않고 master 방에 생성 요청
@@ -838,7 +904,7 @@ class H(BaseHTTPRequestHandler):
             d = by.get(ref)
             if not d or d["type"] != "DECISION":
                 return self._json(404, {"code": "no_decision"})
-            if any(x["type"] == "RESOLVE" and x.get("ref") == ref for x in ms):
+            if any(x["type"] == "RESOLVE" and x.get("ref") == ref and store.resolves(x, d) for x in ms):
                 return self._json(409, {"code": "already_resolved"})
             result = body.get("result")
             if result not in ("APPROVED", "REJECTED"):

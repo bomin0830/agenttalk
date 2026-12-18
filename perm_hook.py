@@ -220,7 +220,9 @@ def attach_hint(key):
 def close_card(note):
     """열린 카드를 닫는다(사용자 답이 아직 없을 때만)."""
     key, card = STATE["key"], STATE["card"]
-    if not (key and card) or any(m["type"] == "RESOLVE" and m.get("ref") == card for m in store.messages(key)):
+    ms = store.messages(key) if key and card else []
+    d = next((m for m in ms if m["id"] == card), None)
+    if not (key and card) or any(m.get("ref") == card and store.resolves(m, d) for m in ms):
         return False
     store.post(key, {"from": "system", "role": "system", "type": "RESOLVE", "ref": card, "result": "CLOSED", "note": note})
     return True

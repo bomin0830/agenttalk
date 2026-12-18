@@ -171,6 +171,16 @@ def post(key, msg):
     return m
 
 
+def resolves(r, d):
+    """RESOLVE 글 r 이 결정 카드 d 를 닫는 것으로 인정되나. 에이전트(role=agent)가 쓴 것은 무시.
+    권한 카드(permReq)는 사용자 답(role=user)과 hook 이 닫은 것(role=system, CLOSED)만."""
+    if r.get("type") != "RESOLVE" or r.get("role") == "agent":
+        return False
+    if (d or {}).get("permReq"):
+        return r.get("role") == "user" or (r.get("role") == "system" and r.get("result") == "CLOSED")
+    return True
+
+
 def fold(key):
     """화면용: 결정 상태·인용 글을 붙인 메시지 목록."""
     ms = messages(key)
@@ -178,7 +188,7 @@ def fold(key):
     by = {m["id"]: m for m in ms}
     res = {}
     for m in ms:
-        if m["type"] == "RESOLVE" and m.get("ref"):
+        if m["type"] == "RESOLVE" and m.get("ref") and resolves(m, by.get(m["ref"])):
             res.setdefault(m["ref"], m)
     out = []
     for m in ms:
