@@ -19,7 +19,7 @@
   at.py master-start                              # Orca 없이: master(총괄 비서)를 tmux 로 띄움
   at.py doctor                                    # 설치 점검(✅/❌와 해결 방법)
 """
-import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, fcntl, json, os, re, shlex, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -51,10 +51,13 @@ def orca(*args, timeout=120):
 
 
 # ---- post --------------------------------------------------------------------
-def from_agent():
-    """Claude Code 의 Bash 도구가 부른 경우(Claude Code 가 셸에 CLAUDECODE=1 을 넣는다). 이 변수를 지우려면 명령 앞에
-    env -u 등을 붙여야 해서, 미리 허용한 `python3 <at.py> post …` 모양을 벗어나 권한 카드로 사용자에게 보인다."""
-    return bool(os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_ENTRYPOINT"))
+def from_terminal():
+    """사람이 터미널에서 직접 친 명령인지(표준 입력이 TTY). Claude Code 의 Bash 도구에는 TTY 가 없다.
+    CLAUDECODE= 처럼 환경변수를 비워도 이 판정은 바뀌지 않는다."""
+    try:
+        return sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        return False
 
 
 def broad(d):
@@ -63,10 +66,15 @@ def broad(d):
     return r == h or r == os.sep or h.startswith(r.rstrip(os.sep) + os.sep)
 
 
-def attach_roots(key):
-    """에이전트가 --file·--image 로 방에 붙일 수 있는 폴더: 지금 폴더(넓지 않을 때)·그 방 폴더·작업 폴더 모음·임시 폴더."""
-    cand = [os.getcwd(), store.room_dir(key), WORKSPACES, tempfile.gettempdir(), f"/tmp/claude-{os.getuid()}"]
-    return [os.path.realpath(d) for d in cand if d and os.path.isdir(d) and not broad(d)]
+def own_folders():
+    """부른 에이전트 자신의 방(지금 폴더로 정함)의 방 폴더와 작업 폴더. 모르면 []."""
+    from hook_chatlog import room_of
+    own = room_of(os.getcwd())
+    if not own:
+        return []
+    wt = store.FIXED_WT.get(own) if own in store.FIXED else ((store.room_info(own) or {}).get("agent") or {}).get("worktree") or (
+        os.path.join(WORKSPACES, own) if WORKSPACES else None)
+    return [os.path.realpath(d) for d in (store.room_dir(own), wt) if d and os.path.isdir(d) and not broad(d)]
 
 
 def inside(path, roots):
@@ -81,13 +89,14 @@ def cmd_post(a):
             store.ensure_room(key, store.FIXED[key])
         else:
             sys.exit(f"방 없음: {key}")
-    if from_agent():  # 에이전트는 사용자·시스템 이름으로 못 쓰고, 정해진 폴더 밖 파일은 못 붙인다
+    if not from_terminal():  # 사람이 터미널에서 친 게 아니면(에이전트·스크립트): 사용자·시스템 이름 금지, 자기 폴더 밖 파일 금지
         if a.sender in ("user", "system"):
-            sys.exit(f"에이전트는 --from {a.sender} 로 쓸 수 없습니다. 자기 이름(방 키 또는 {store.MASTER})으로 쓰세요.")
-        roots = attach_roots(key)
-        for src in (a.image or []) + (a.file or []):
+            sys.exit(f"--from {a.sender} 는 사람이 터미널에서 직접 칠 때만 됩니다. 자기 이름(방 키 또는 {store.MASTER})으로 쓰세요.")
+        roots = own_folders()
+        for src in [] if config.ORCA_ON else (a.image or []) + (a.file or []):  # Orca 는 다른 레포 워크스페이스도 보고하므로 그대로
             if not inside(src, roots):
-                sys.exit(f"붙일 수 없는 위치입니다: {src} — 작업 폴더·방 폴더·임시 폴더 안의 파일만 붙일 수 있습니다(필요하면 작업 폴더로 복사한 뒤 붙이기).")
+                where = roots[-1] if roots else "자기 작업 폴더"  # [방 폴더, 작업 폴더] — 복사할 곳은 작업 폴더
+                sys.exit(f"붙일 수 없는 위치입니다: {src} — 이 방 폴더·작업 폴더 안의 파일만 붙일 수 있습니다. 작업 폴더({where})로 복사한 뒤 그 사본을 붙여 주세요.")
     m = {"from": a.sender, "role": "user" if a.sender == "user" else "agent", "type": a.type, "text": a.text or ""}
     for k in ("stage", "title", "badge"):
         if getattr(a, k):
@@ -225,8 +234,29 @@ def has_agent(key, within=30):
     return ((store.room_info(key) or {}).get("agent") or {}).get("state") == "running"
 
 
+WATCH_LOCKS = []  # 감시가 끝날 때까지 잡고 있는 잠금 파일(프로세스가 끝나면 풀림)
+
+
+def watch_lock(path):
+    """같은 감시가 이미 켜져 있으면 False(같은 글이 두 번 전달되지 않게). 켜져 있지 않으면 잠그고 True."""
+    f = open(path, "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    WATCH_LOCKS.append(f)
+    return True
+
+
+ALREADY = "이미 켜져 있음: 같은 감시가 이미 돌고 있습니다. 다시 켜지 마세요 — 그 감시가 새 글을 전달합니다."
+
+
 def cmd_watch_all(a):
     """티켓 에이전트가 없는 모든 방(own_watch 고정 방 제외)의 사용자 글을 한 감시로 받는다(master 용)."""
+    if not a.once and not watch_lock(os.path.join(store.ROOMS, f".watch-{a.name}-all.lock")):
+        print(ALREADY, flush=True)
+        return
     cname = f".cursor-{a.name}-all"  # 방 하나 감시(--room _master --name master)와 커서가 안 겹치게
     first = True
     while True:
@@ -282,6 +312,9 @@ def cmd_watch(a):
     d = store.room_dir(key)
     cur_p = os.path.join(d, f".cursor-{name}")
     hb = os.path.join(d, f".watch-{name}")
+    if not a.once and os.path.isdir(d) and not watch_lock(hb + ".lock"):
+        print(ALREADY, flush=True)
+        return
     try:
         cur = open(cur_p).read().strip()
     except OSError:
@@ -439,7 +472,7 @@ CLAUDE_LOCAL = """<!-- at.py launch 가 만든 파일. 규칙 본문은 복사�
 - 보고: `python3 {at} post --room {key} --from {key} --type REPORT --text "…"`
 - 사용자 글 받기: Bash `run_in_background: true`로 `python3 {at} watch --room {key} --name agent --until-event`. 끝났다는 알림이 오면 출력 파일을 읽어 처리하고 같은 명령을 다시 켠다(Monitor는 30분마다 만료돼 재무장 턴이 토큰을 쓰므로 쓰지 않는다)
 {free}"""
-FREE_LINE = ("- 허락 없이 바로 되는 것은 둘뿐이다: 파일 읽기는 Read 도구로(cat·변수·`&&` 묶음 쓰지 않기), at.py 는 `python3 {at} <명령> …` 한 줄로 실행(앞에 cd·변수 붙이지 않기)."
+FREE_LINE = ("- 허락 없이 바로 되는 것: 파일 읽기는 Read 도구로(cat·변수·`&&` 묶음 쓰지 않기), at.py 는 `python3 {at} <명령> …` 한 줄로 실행(앞에 cd·변수 붙이지 않기){plan}."
              " 그 밖의 명령·파일 쓰기는 사용자가 방에서 [허용]을 눌러야 진행된다. 그 카드 제목에 쓰이니 Bash 의 description 은 한국어 쉬운 말로 쓴다.\n")
 
 
@@ -457,7 +490,8 @@ def write_claude_local(key, wt):
     with open(os.path.join(wt, "CLAUDE.local.md"), "w", encoding="utf-8") as f:
         f.write(CLAUDE_LOCAL.format(master=store.MASTER, rules=RULES, master_md=MASTER_MD, notes=ensure_notes(key), key=key, title=info.get("title", key),
                                     room=store.room_dir(key), repos=", ".join(info.get("repos") or []) or "-", at=os.path.join(HERE, "at.py"),
-                                    free="" if config.ORCA_ON else FREE_LINE.format(at=os.path.join(HERE, "at.py"))))
+                                    free="" if config.ORCA_ON else FREE_LINE.format(at=os.path.join(HERE, "at.py"),
+                                                                                       plan=f", 이 방 task-plan.md({store.room_dir(key)}/task-plan.md) 고치기")))
 
 
 def launch_prompt(key):
@@ -711,11 +745,15 @@ def ensure_master_claude(wt):
     p = os.path.join(wt, "CLAUDE.md")
     old = open(p, encoding="utf-8").read() if os.path.exists(p) else ""
     i = old.find(MASTER_MARK)
-    if i >= 0:  # 예전 부분 빼기(끝 표시가 없던 옛 버전은 끝까지)
+    if i >= 0:  # 예전 부분 빼기
         j = old.find(MASTER_END, i)
-        old = old[:i] + (old[j + len(MASTER_END):].lstrip("\n") if j >= 0 else "")
+        if j >= 0:
+            old = old[:i] + old[j + len(MASTER_END):].lstrip("\n")
+        else:  # 끝 표시가 없던 옛 버전: 「- 허락 없이 바로」 줄(없으면 「- master 이름:」 줄)까지만. 그 뒤 사용자 내용은 둔다
+            m = re.search(r"^- 허락 없이 바로.*(?:\n|$)", old[i:], re.M) or re.search(r"^- master 이름:.*(?:\n|$)", old[i:], re.M)
+            old = old[:i] + (old[i + m.end():].lstrip("\n") if m else "")
     at_py = os.path.join(HERE, "at.py")
-    new = MASTER_CLAUDE.format(master_md=MASTER_MD, at=at_py, master=store.MASTER, free=FREE_LINE.format(at=at_py))
+    new = MASTER_CLAUDE.format(master_md=MASTER_MD, at=at_py, master=store.MASTER, free=FREE_LINE.format(at=at_py, plan=""))
     with open(p, "w", encoding="utf-8") as f:
         f.write(old + ("\n" if old and not old.endswith("\n") else "") + new)
     return p
