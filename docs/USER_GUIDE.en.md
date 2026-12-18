@@ -16,7 +16,7 @@ The screen has three panels.
 
 | Panel | Korean name | What it does |
 |---|---|---|
-| Left | 진행중인 Task (tasks in progress) | Room list. Tabs [전체] (all), [결정필요] (needs a decision), [진행중] (in progress). The pinned room (master) is always at the top; below it, in the task list, rooms with cards to answer come first |
+| Left | 진행중인 Task (tasks in progress) | Room list. Tabs [전체] (all), [결정필요] (needs a decision), [진행중] (in progress). In the [전체] (all) tab, pinned rooms (master and rooms you pinned yourself with the pin button) are at the top; below them, in the task list, rooms with cards to answer come first |
 | Middle | Chat room | The conversation with the agent |
 | Right | 생성된 Markdown 산출물 (generated Markdown documents) | Reads documents (.md) the agent made |
 
@@ -140,9 +140,10 @@ When one agent posts several cards at once, they are grouped into one card-sized
 | master does not answer | [감시 켜기] (turn on watch) at the top of the master room. If master was not running, it is started |
 | Clean up a finished room | [채팅방 나가기] (leave room) → [나가기 및 에이전트 종료] (leave and stop agent). The agent stops and the conversation moves to the archive. Files the agent made (work folder) are kept |
 | Turn off the AgentTalk screen (server) | In a terminal: `~/agenttalk/stop.sh` |
-| After restarting your computer | Tell Claude Code: "`Read ~/agenttalk/INSTALL.md and turn AgentTalk back on as described in step 7`" |
+| After restarting your computer | Tell Claude Code: "`Read ~/agenttalk/INSTALL.md and turn AgentTalk back on following its 「다시 켜기」 (restart) section`". Room agents stay stopped, so press [멈춤 — 다시 띄우기] (stopped — restart) in each room |
 
 - `stop.sh` turns off only the screen (server). Agents inside tmux keep running. To stop them too, press [채팅방 나가기] (leave room) in each room.
+- Fixed rooms such as master have no [채팅방 나가기] (leave room), so master keeps running. To stop all agents, run `tmux -L agenttalk kill-server` in a terminal (room conversations are kept).
 - Files made by a room agent: the `~/agenttalk-work/<room key>` folder
 - Archived conversations of rooms you left: `docs/rooms/_archive` inside the AgentTalk folder
 
@@ -170,13 +171,16 @@ If it still does not work, paste the doctor output into Claude Code and ask it t
 
 Usually you do not need this. Use it only when you must answer a terminal permission prompt directly.
 
-- The "terminal" is a program where you type commands as text. On a Mac, open Spotlight (Cmd+Space) and search for "Terminal". Paste the command below into its window and press Enter.
-- The permission prompt shows numbered options such as `1. Yes`. Move the `❯` to the line you want with the ↑↓ arrow keys, then press Enter.
+- The "terminal" is a program where you type commands as text. On a Mac, open Spotlight (Cmd+Space) and search for "Terminal".
+- What to paste: copy the `tmux -L agenttalk attach -t …` command from the notice left in the room exactly as it is, paste it, and press Enter. If you type it yourself, use one of the commands below, and replace `<room key>` with the actual room key, removing the `<` `>` too.
 
 ```sh
 tmux -L agenttalk attach -t agenttalk-master          # master
 tmux -L agenttalk attach -t agenttalk-<room key>      # room agent, e.g. agenttalk-T-1218-1
 ```
+
+- The permission prompt shows numbered options such as `1. Yes`. The `❯` cursor starts on "1. Yes", so pressing Enter right after opening the window allows it at once. Read the prompt first.
+- Move the `❯` to the line you want with the ↑↓ arrow keys, then press Enter. Do not pick option 2 (the choice that stops asking about the same thing later). To deny, press Esc.
 
 To leave, press `Ctrl-b`, then `d`. Questions you type directly in this window and their answers are also posted to the room.
 
