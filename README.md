@@ -32,7 +32,11 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 - master(총괄 비서): `python3 at.py master-start` → tmux 세션 `agenttalk-master`가 `fixed_rooms._master.worktree` 폴더에서 claude를 띄우고, 그 폴더 `CLAUDE.md`에 `rules/master.md`를 연결한다. 화면 master 방의 [감시 켜기]도 같은 일을 한다(떠 있으면 감시 켜라는 글을 보냄).
 - 담당 에이전트: 화면 [+ 추가](티켓 키 없이 제목만 써도 됨)나 방의 [에이전트 만들기]를 누르면 `workspaces_dir`(기본 `~/agenttalk-work`)`/<키>` 폴더에 규칙(`CLAUDE.local.md`)과 hook을 두고 tmux 세션 `agenttalk-<키>`로 바로 띄운다.
 - 「답장 입력중」 X는 그 세션에 Ctrl-C를 보내 멈추고, [채팅방 나가기]는 세션을 닫는다(작업 폴더는 남김).
-- 권한 창: 에이전트 폴더의 `.claude/settings.local.json`에 PermissionRequest hook(`perm_hook.py`)이 자동 등록된다. 에이전트가 허락을 구하면 방에 [허용]/[거절] 카드가 올라오고, 누른 답이 Claude Code로 돌아간다. `permission_wait_sec`(기본 1800초) 동안 답이 없으면 카드를 닫고 터미널의 기본 권한 창에 맡긴다(거절하지 않음). 터미널 창은 hook과 동시에 떠 있으므로 `tmux attach -t agenttalk-<키>`로 직접 답해도 된다.
+- 권한 창: 에이전트 폴더의 `.claude/settings.local.json`에 PermissionRequest hook(`perm_hook.py`)이 자동 등록된다. 에이전트가 허락을 구하면 방에 [허용]/[거절] 카드가 올라오고, 누른 답이 Claude Code로 돌아간다.
+  - 터미널의 기본 권한 창은 hook을 기다리지 않고 동시에 뜬다(claude 2.1.352에서 확인). 먼저 답한 쪽이 적용되며, `tmux attach -t agenttalk-<키>`로 터미널에서 먼저 답하면 카드는 「터미널 권한 창에서 먼저 답함」으로 닫힌다.
+  - `permission_wait_sec`(기본 1800초) 동안 카드에 답이 없으면 카드만 닫는다(거절하지 않음). 터미널 권한 창은 그대로 떠 있어 거기서 답해야 이어진다.
+  - Claude Code 기본 권한 모드가 `bypassPermissions`면 허락을 묻지 않으므로 카드가 뜨지 않는다. 카드를 쓰려면 기본 권한 모드로 둔다(`at.py doctor`가 ⚠️로 알려 준다).
+- 신뢰 화면: claude가 처음 여는 폴더에서 묻는 「이 폴더를 믿나요?」는 AgentTalk가 만든 작업 폴더(표시 파일 `.agenttalk-workspace`가 있고 화면의 경로가 그 폴더와 같을 때)에서만 자동으로 「Yes」를 고른다.
 - 세션 보기: `tmux attach -t agenttalk-<키>`, 나오기 `Ctrl-b d`.
 - 서버가 처음 뜰 때(방이 비어 있으면) master 방 환영 글과 예시 방(`EXAMPLE-1`)을 만든다.
 
@@ -99,7 +103,7 @@ Orca가 꺼져 있으면(`orca.enabled: false`) `at.py create`·`launch`는 tmux
 | `orca.enabled` | false | Orca CLI로 에이전트 생성(`at.py launch`)·종료(`leave`)·중단·레포 목록 |
 | `orca.base_branch`, `agent_prompt_prefix`, `agent_plugins` | `main`, 없음, 없음 | 에이전트 워크트리 기준 브랜치, 첫 프롬프트 앞말, 켤 Claude Code 플러그인 |
 | `workspaces_dir` | Orca: 없음 / tmux: `~/agenttalk-work` | 티켓 에이전트 작업 폴더(`<폴더>/<키>`). Orca를 쓰면 Orca가 실제로 워크트리를 만드는 위치와 같아야 한다 |
-| `permission_wait_sec` | 1800 | (tmux) 권한 카드 답을 기다리는 시간(초). 지나면 터미널 기본 권한 창에 맡긴다 |
+| `permission_wait_sec` | 1800 | (tmux) 권한 카드 답을 기다리는 시간(초). 지나면 카드만 닫고 터미널 권한 창에 맡긴다 |
 | `agent_rules_file`, `master_rules_file` | 이 폴더의 `rules/ticket-agent-rules.md`, `rules/master.md` | 에이전트가 매번 읽을 규칙 파일 |
 | `orca_profile_db`, `hook_skip_prefixes` | Orca 기본 위치, `[]` | hook이 자동 실행 프롬프트를 거르는 데 씀 |
 
@@ -108,6 +112,7 @@ Jira 토큰은 설정 파일이 아니라 `~/.config/agenttalk/jira.env`(권한 
 ## 보안
 
 - 0.0.0.0에 바인드하지만 loopback만 바로 허용, `remote_network` 대역은 토큰 쿠키가 있어야 하고, 나머지는 403.
+- **권한 카드는 보안 경계가 아니다.** 같은 계정으로 도는 다른 에이전트·프로그램은 방 파일에 답을 위조해 쓸 수 있다. hook은 사용자(role=user)가 고른 A(허용)·B(거절)만 받지만, 꼭 막아야 하는 명령은 Claude Code 권한 규칙(deny)으로 막는다.
 - **프록시·터널(tailscale serve/funnel, ngrok, ssh -R 등) 뒤에 두지 말 것.** 서버에는 요청이 loopback에서 온 것으로 보여 토큰 없이 열린다. 다른 기기 접속은 위 「폰 등 다른 기기에서 접속」 방법만 쓴다.
 - 토큰·인증서·세션 상태는 `state/`에 생기며 git에 넣지 않는다(`.gitignore`).
 - 방 데이터(`docs/`)도 git에 넣지 않는다.

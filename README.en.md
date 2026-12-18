@@ -55,7 +55,7 @@ Access from a phone or another device is limited to an allowed network range (`r
 
 ## Without Orca (tmux, default)
 
-With `orca.enabled: false` (default), agents run in tmux sessions (`brew install tmux`). `python3 at.py master-start` starts the master session; the room buttons [+ 추가] and [에이전트 만들기] start a room agent right away in `~/agenttalk-work/<key>`. A PermissionRequest hook (`perm_hook.py`) is registered in each agent folder, so permission prompts show up in the room as Allow/Deny cards; after `permission_wait_sec` (default 1800) without an answer the card closes and the normal terminal prompt is left to answer. `python3 at.py doctor` checks the install.
+With `orca.enabled: false` (default), agents run in tmux sessions (`brew install tmux`). `python3 at.py master-start` starts the master session; the room buttons [+ 추가] and [에이전트 만들기] start a room agent right away in `~/agenttalk-work/<key>`. A PermissionRequest hook (`perm_hook.py`) is registered in each agent folder, so permission prompts show up in the room as Allow/Deny cards. The normal terminal prompt appears at the same time (whichever answers first wins); after `permission_wait_sec` (default 1800) without an answer only the card closes. If Claude Code's default permission mode is `bypassPermissions`, no prompts (and no cards) appear. Permission cards are not a security boundary: other programs running as the same user can forge an answer in the room files. `python3 at.py doctor` checks the install.
 
 ## Optional: Orca
 

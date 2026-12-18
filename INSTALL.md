@@ -10,19 +10,20 @@
 
 ## 1. 레포 받기
 
-1. `~/agenttalk` 폴더가 이미 있으면 `cd ~/agenttalk && git pull`만 하고 2단계로 간다.
-2. `gh --version`으로 GitHub CLI가 있는지 본다. 없으면 `brew install gh`.
-3. `gh auth status`로 로그인 상태를 본다. 로그인이 안 돼 있으면 사용자에게 부탁한다:
+1. Homebrew(맥에 프로그램을 까는 도구)부터 확인한다: `brew --version`. 없으면 사용자에게 https://brew.sh 의 설치 명령을 터미널에 붙여 넣고 맥 비밀번호를 입력해 달라고 부탁한다(비밀번호는 사용자가 직접 입력). 설치가 끝나면 화면 끝의 「Next steps」 안내(PATH 추가 명령 두 줄)도 실행한 뒤 `brew --version`이 되는지 다시 본다.
+2. `~/agenttalk` 폴더가 이미 있으면 `cd ~/agenttalk && git pull`만 하고 2단계로 간다.
+3. `gh --version`으로 GitHub CLI가 있는지 본다. 없으면 `brew install gh`.
+4. `gh auth status`로 로그인 상태를 본다. 로그인이 안 돼 있으면 사용자에게 부탁한다:
    「터미널에 `gh auth login`을 입력하고, 안내대로 GitHub.com → HTTPS → 브라우저 로그인을 골라 주세요. 끝나면 알려 주세요.」
    (이 레포는 비공개라 레포에 초대된 GitHub 계정으로 로그인해야 한다.)
-4. `gh repo clone bomin0830/agenttalk ~/agenttalk`
+5. `gh repo clone bomin0830/agenttalk ~/agenttalk`
 
 ## 2. 필요한 프로그램 확인
 
-1. Homebrew: `brew --version`. 없으면 사용자에게 https://brew.sh 의 설치 명령을 터미널에 붙여 넣고 맥 비밀번호를 입력해 달라고 부탁한다(비밀번호는 사용자가 직접 입력).
-2. Python 3.9 이상: `python3 --version`. 없거나 낮으면 `brew install python`.
-3. tmux(에이전트가 일하는 보이지 않는 창): `tmux -V`. 없으면 `brew install tmux`.
-4. Claude Code: `claude --version`(지금 이 Claude가 돌고 있으면 이미 있다).
+1. Python 3.9 이상: `python3 --version`. 없거나 낮으면 `brew install python`.
+2. tmux(에이전트가 일하는 보이지 않는 창): `tmux -V`. 없으면 `brew install tmux`.
+3. Claude Code: `claude --version`(지금 이 Claude가 돌고 있으면 이미 있다).
+4. Claude Code 권한 모드: `~/.claude/settings.json`에 `"defaultMode": "bypassPermissions"`가 있으면 에이전트가 허락을 묻지 않아 방에 [허용]/[거절] 카드가 뜨지 않는다. 사용자에게 알리고, 원하면 그 줄을 지워 기본 권한 모드로 둔다(7단계 doctor 가 ⚠️로도 알려 준다).
 
 ## 3. 설정 파일 만들기
 
