@@ -709,17 +709,48 @@ def doctor_checks(port=None):
         beat = int(open(os.path.join(store.ROOMS, f".watch-{store.MASTER}-all")).read().strip())
     except (OSError, ValueError):
         beat = 0
-    fix = f"python3 {os.path.join(HERE, 'at.py')} master-start (이미 떠 있으면 화면 master 방의 [감시 켜기])"
-    if not config.ORCA_ON:
-        out.append((tmux_agent.alive(tmux_agent.session_name("_master")), f"{store.MASTER}(총괄 비서) 실행", fix))
-    out.append((time.time() - beat < 90, f"{store.MASTER} 감시(사용자 글 받기)", fix + " — 막 켰다면 1분쯤 뒤 다시 점검"))
+    if config.ORCA_ON:
+        fix = f"Orca 의 {store.MASTER} 터미널에서 Claude 에게 「감시 다시 켜」라고 하거나, 화면 master 방의 [감시 켜기]를 누르세요(README 「master 운영」)."
+        up = True
+    else:
+        fix = f"python3 {os.path.join(HERE, 'at.py')} master-start (이미 떠 있으면 화면 master 방의 [감시 켜기])"
+        up = tmux_agent.alive(tmux_agent.session_name("_master"))
+        out.append((up, f"{store.MASTER}(총괄 비서) 실행", fix))
+    ok, note = watch_state(time.time() - beat, up)
+    out.append((ok, f"{store.MASTER} 감시(사용자 글 받기){note}", fix + " — 막 켰다면 1분쯤 뒤 다시 점검"))
+    mode = bypass_setting()
+    if mode:
+        out.append(("warn", f"Claude Code 기본 권한 모드가 bypassPermissions 입니다({mode})",
+                    "이 모드면 에이전트가 허락을 묻지 않아 방에 [허용]/[거절] 카드가 뜨지 않습니다. 카드를 쓰려면 그 파일의 permissions.defaultMode 를 지우거나 \"default\" 로 바꾸세요(조직이 내려 준 설정 remote-settings·managed-settings 면 관리자에게 문의)."))
     return out
+
+
+def watch_state(age, master_up, grace=900):
+    """감시 심장박동이 age 초 전 → (통과?, 덧붙일 말). --until-event 감시는 글을 처리하는 동안 꺼져 있으므로
+    master 가 살아 있으면 grace 초까지는 「처리 중」으로 본다."""
+    if age < 90:
+        return True, ""
+    if master_up and age < grace:
+        return True, f" — {int(age // 60)}분 전 글을 받아 처리 중일 수 있음"
+    return False, ""
+
+
+def bypass_setting():
+    """Claude Code 사용자 설정의 permissions.defaultMode 가 bypassPermissions 면 그 파일 경로."""
+    dirs = [os.environ.get("CLAUDE_CONFIG_DIR"), os.path.expanduser("~/.claude")]
+    files = [os.path.join(d, n) for d in dict.fromkeys(x for x in dirs if x)
+             for n in ("settings.json", "settings.local.json", "remote-settings.json")]  # remote-settings: 조직이 내려 주는 설정
+    files.append("/Library/Application Support/ClaudeCode/managed-settings.json")
+    for p in files:
+        if ((store.read_json(p, {}) or {}).get("permissions") or {}).get("defaultMode") == "bypassPermissions":
+            return p
+    return None
 
 
 def cmd_doctor():
     rows = doctor_checks()
     for ok, name, fix in rows:
-        print(f"✅ {name}" if ok else f"❌ {name}\n   해결: {fix}")
+        print(f"⚠️  {name}\n   참고: {fix}" if ok == "warn" else f"✅ {name}" if ok else f"❌ {name}\n   해결: {fix}")
     bad = sum(1 for r in rows if not r[0])
     print("\n모두 정상입니다. 브라우저에서 AgentTalk 를 열어 master 방에 글을 써 보세요." if not bad else f"\n고칠 것 {bad}개 — 위 「해결」을 차례로 한 뒤 다시 python3 at.py doctor")
     return 1 if bad else 0
