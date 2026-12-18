@@ -395,7 +395,8 @@ def create_room(title, key=None, repos=None, source="manual", agent=True):
 def pending_request(key):
     """_master 방에서 아직 처리 안 된 이 방의 옛 생성 요청 카드(12-07 전 DECISION)."""
     ms = store.messages("_master")
-    done = {m.get("ref") for m in ms if m["type"] == "RESOLVE"}
+    by = {m["id"]: m for m in ms}
+    done = {m.get("ref") for m in ms if store.resolves(m, by.get(m.get("ref")))}
     return next((m for m in ms if m["type"] == "DECISION" and m.get("launchKey") == key and m["id"] not in done), None)
 
 
@@ -467,7 +468,7 @@ def launch_prompt(key):
 AT_CMDS = ("post", "watch", "typing", "doctor", "rooms", "request-agent", "rule-request")  # 묻지 않고 쓰게 둘 at.py 명령(방 글·감시)
 
 
-def allow_rules(read_files, read_dirs):
+def allow_rules(read_files, read_dirs, write_files=()):
     """에이전트가 방과 주고받는 데 꼭 쓰는 것만 미리 허용: 이 설치의 at.py 명령(절대 경로 한정), 규칙 파일 두 개와
     방·작업 폴더 읽기(홈처럼 넓은 폴더는 빼고). 파일 쓰기와 그 밖의 명령은 넣지 않는다(권한 카드로 묻는다)."""
     at_py = os.path.join(HERE, "at.py")
@@ -475,6 +476,7 @@ def allow_rules(read_files, read_dirs):
     rules += [f"Bash(python3 {a} {c} *)" for a in dict.fromkeys([at_py, shlex.quote(at_py)]) for c in AT_CMDS]
     rules += [f"Read(/{os.path.realpath(f)})" for f in dict.fromkeys(read_files) if f]  # //절대경로
     rules += [f"Read(/{os.path.realpath(d)}/**)" for d in dict.fromkeys(read_dirs) if d and not broad(d)]
+    rules += [f"{t}(/{os.path.realpath(f)})" for f in dict.fromkeys(write_files) if f for t in ("Edit", "Write")]  # 착수 때 채우는 task-plan.md 만
     return rules
 
 
@@ -504,7 +506,8 @@ def write_tmux_settings(wt, room=None):
             h["timeout"] = timeout  # 초. 사용자 답을 기다리는 시간보다 길게
         hooks[event] = keep + [{"hooks": [h]}]
     perms = s.setdefault("permissions", {})
-    perms["allow"] = list(dict.fromkeys((perms.get("allow") or []) + allow_rules([RULES, MASTER_MD], [room or store.ROOMS, wt])))
+    perms["allow"] = list(dict.fromkeys((perms.get("allow") or []) + allow_rules([RULES, MASTER_MD], [room or store.ROOMS, wt],
+                                                                                [os.path.join(room, "task-plan.md")] if room else [])))
     store.write_json(p, s)
     return p
 
@@ -683,25 +686,38 @@ def master_rewatch(dry=False):
 
 
 REWATCH_TMUX = f"[AgentTalk 감시 켜기] 사용자가 [감시 켜기] 버튼을 누름 — master 규칙대로 사용자 글 감시(watch --all --name {store.MASTER} --until-event)를 Bash 백그라운드로 다시 켤 것"
-MASTER_PROMPT = (f"[AgentTalk master 시작] master 규칙은 CLAUDE.md 로 이미 불러와져 있다(다른 파일·폴더를 찾아보지 말 것). 규칙대로 사용자 글 감시"
+MASTER_PROMPT = (f"[AgentTalk master 시작] CLAUDE.md 에 적힌 master 규칙 파일을 Read 도구로 먼저 읽고(다른 파일·폴더는 찾아보지 말 것), 규칙대로 사용자 글 감시"
                  f"(python3 {os.path.join(HERE, 'at.py')} watch --all --name {store.MASTER} --until-event)를 Bash 백그라운드로 켤 것. 켠 뒤 따로 보고하지 않아도 된다.")
-MASTER_CLAUDE = """<!-- AgentTalk(at.py master-start)이 넣은 줄. master 규칙 원본을 불러온다 -->
+MASTER_MARK = "<!-- AgentTalk(at.py master-start)이 넣은 줄"
+MASTER_END = "<!-- /AgentTalk -->"
+# master 규칙 파일은 master 폴더 밖에 있어 @불러오기를 쓰면 Claude Code 가 「외부 파일 불러오기」 승인 전에는 읽지 않는다.
+# 그래서 Read 도구로 읽게 한다(미리 허용된 읽기).
+MASTER_CLAUDE = """<!-- AgentTalk(at.py master-start)이 넣은 줄. master 규칙 원본 경로를 적는다 -->
 # AgentTalk master
-@{master_md}
-
+- **세션을 시작하면, 그리고 새 사용자 글을 처리하기 전에 매번 master 규칙 원본 `{master_md}` 를 Read 도구로 읽고 따른다.** 기억해 둔 옛 내용으로 처리하지 않는다.
 - 위 규칙의 `at.py` 는 `{at}` 이다(`python3 {at} …`로 실행).
 - master 이름: {master}
-{free}"""
+- 자주 쓰는 명령(그대로 한 줄로, `--help` 확인 없이):
+  - 방 목록: `python3 {at} rooms`
+  - 답하기: `python3 {at} post --room <키> --from {master} --type TEXT --reply <글 id> --text "…"`
+  - 감시: `python3 {at} watch --all --name {master} --until-event` (Bash 백그라운드)
+{free}<!-- /AgentTalk -->
+"""
 
 
 def ensure_master_claude(wt):
-    """master 폴더 CLAUDE.md 에 master 규칙(rules/master.md) 연결. 이미 연결돼 있으면 그대로."""
+    """master 폴더 CLAUDE.md 에 AgentTalk 부분(master 규칙 경로·at.py 경로·자주 쓰는 명령)을 넣는다.
+    사용자가 쓴 다른 내용은 두고, 예전에 넣은 AgentTalk 부분만 새것으로 바꾼다."""
     p = os.path.join(wt, "CLAUDE.md")
     old = open(p, encoding="utf-8").read() if os.path.exists(p) else ""
-    if "@" + MASTER_MD not in old:
-        with open(p, "a", encoding="utf-8") as f:
-            f.write(("\n" if old and not old.endswith("\n") else "") + MASTER_CLAUDE.format(master_md=MASTER_MD, at=os.path.join(HERE, "at.py"), master=store.MASTER,
-                                                                                    free=FREE_LINE.format(at=os.path.join(HERE, "at.py"))))
+    i = old.find(MASTER_MARK)
+    if i >= 0:  # 예전 부분 빼기(끝 표시가 없던 옛 버전은 끝까지)
+        j = old.find(MASTER_END, i)
+        old = old[:i] + (old[j + len(MASTER_END):].lstrip("\n") if j >= 0 else "")
+    at_py = os.path.join(HERE, "at.py")
+    new = MASTER_CLAUDE.format(master_md=MASTER_MD, at=at_py, master=store.MASTER, free=FREE_LINE.format(at=at_py))
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(old + ("\n" if old and not old.endswith("\n") else "") + new)
     return p
 
 
