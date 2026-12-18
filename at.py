@@ -439,7 +439,16 @@ def write_tmux_settings(wt):
     PermissionRequest hook(권한 창 → 방 [허용]/[거절] 카드)을 등록한다. 있던 다른 설정·hook 은 그대로 둔다."""
     p = os.path.join(wt, ".claude", "settings.local.json")
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    s = store.read_json(p, {}) or {}
+    s = {}
+    if os.path.exists(p):  # 못 읽는 파일은 덮어쓰지 않는다(백업만 남기고 멈춤)
+        try:
+            with open(p, encoding="utf-8") as f:
+                s = json.load(f)
+            if not isinstance(s, dict):
+                raise ValueError("객체 아님")
+        except (OSError, ValueError) as e:
+            shutil.copyfile(p, p + ".bak")
+            raise RuntimeError(f"설정 파일을 읽지 못해 멈췄습니다: {p} (백업: {p}.bak). 파일을 고치거나 지운 뒤 다시 시도해 주세요. ({e})")
     hooks = s.setdefault("hooks", {})
     for event, script, cmd, timeout in (("Stop", HOOK, f"python3 {shlex.quote(HOOK)} >/dev/null 2>&1 || true", None),
                                         ("PermissionRequest", PERM_HOOK, f"python3 {shlex.quote(PERM_HOOK)}", config.PERM_WAIT + 60)):
@@ -454,9 +463,11 @@ def write_tmux_settings(wt):
 
 def launch_tmux(key):
     """Orca 없이(orca.enabled=false): <workspaces_dir>/<키> 폴더에 규칙·hook 을 두고 claude 를 tmux 세션으로 띄운다."""
+    if key.startswith("_") or not os.path.isdir(store.room_dir(key)):  # 키부터 검증(room_dir 는 형식이 틀리면 ValueError)
+        raise ValueError(f"띄울 수 없는 방: {key}")
     tmux_agent.tmux_bin()  # 없으면 「tmux가 필요합니다: brew install tmux」
     wt = os.path.join(WORKSPACES, key)
-    os.makedirs(wt, exist_ok=True)
+    tmux_agent.mark_workspace(wt)
     write_claude_local(key, wt)
     write_tmux_settings(wt)
     sess = tmux_agent.session_name(key)
@@ -649,7 +660,7 @@ def master_start():
     반환: (세션 이름, 새로 띄웠는지)."""
     tmux_agent.tmux_bin()
     wt = store.FIXED_WT.get("_master") or store.ROOT
-    os.makedirs(wt, exist_ok=True)
+    tmux_agent.mark_workspace(wt)
     ensure_master_claude(wt)
     write_tmux_settings(wt)
     store.ensure_room("_master", store.FIXED["_master"])

@@ -9,6 +9,14 @@ MISSING = "tmux가 필요합니다: 터미널에서 brew install tmux 를 실행
 # 커서(❯)를 「Yes」 줄로 옮긴 뒤 Enter 한다
 TRUST_RE = re.compile(r"trust (?:the files in )?this folder|Do you trust", re.I)
 CURSOR_RE = re.compile(r"^\s*❯\s*(?:\d+\.\s*)?(.*)$", re.M)
+WORKSPACE_RE = re.compile(r"Accessing workspace:\s*\n\s*(\S.*?)\s*$", re.M)
+MARK = ".agenttalk-workspace"  # AgentTalk 가 만든 작업 폴더 표시(이 폴더만 신뢰 화면을 자동으로 넘긴다)
+# 이 세션(AgentTalk 를 띄운 Claude Code 등)의 변수는 새 claude 에 넘기지 않는다. 로그인·설정 위치(CLAUDE_CONFIG_DIR 등)는 남긴다
+SESSION_VARS = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+                "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_PID", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT",
+                "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS")
+KEEP_VARS = {"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN",
+             "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"}
 
 
 class TmuxMissing(RuntimeError):
@@ -30,6 +38,19 @@ def claude_bin():
 def session_name(key):
     """방 키 → tmux 세션 이름(tmux 가 못 쓰는 . : 는 _ 로)."""
     return PREFIX + re.sub(r"[^\w\-]", "_", key.lstrip("_") or "room")
+
+
+def unset_vars(environ=None):
+    """새 claude 에서 지울 변수 이름: 정해 둔 세션 변수 + 지금 있는 CLAUDE_CODE_* (로그인용 KEEP_VARS 제외)."""
+    environ = os.environ if environ is None else environ
+    return sorted(set(SESSION_VARS) | {k for k in environ if k.startswith("CLAUDE_CODE_") and k not in KEEP_VARS})
+
+
+def mark_workspace(cwd):
+    """AgentTalk 가 만든 작업 폴더라는 표시를 남긴다(신뢰 화면 자동 통과 조건)."""
+    os.makedirs(cwd, exist_ok=True)
+    with open(os.path.join(cwd, MARK), "w") as f:
+        f.write("AgentTalk 가 만든 에이전트 작업 폴더\n")
 
 
 def _tmux(*args, timeout=15):
@@ -60,10 +81,11 @@ def start(session, cwd, prompt):
     for k in ("AGENTTALK_CONFIG", "AGENTTALK_ROOMS"):
         if os.environ.get(k):
             env += ["-e", f"{k}={os.environ[k]}"]
-    p = _tmux("new-session", "-d", "-s", session, "-x", "200", "-y", "50", "-c", cwd, *env, f"{shlex.quote(cl)} {shlex.quote(prompt)}")
+    cmd = " ".join(["env"] + [f"-u {v}" for v in unset_vars()] + [shlex.quote(cl), shlex.quote(prompt)])
+    p = _tmux("new-session", "-d", "-s", session, "-x", "200", "-y", "50", "-c", cwd, *env, cmd)
     if p.returncode != 0:
         raise RuntimeError("tmux 세션 시작 실패: " + (p.stderr or p.stdout).strip()[:200])
-    accept_trust(session)
+    accept_trust(session, cwd)
     return True
 
 
@@ -72,20 +94,29 @@ def screen(session):
     return p.stdout if p.returncode == 0 else ""
 
 
-def trust_key(s):
-    """신뢰 화면 글자 → 보낼 키("Enter"=「Yes」에 커서 있음, "Down"=커서를 내림, None=신뢰 화면 아님)."""
+def trust_key(s, cwd=None):
+    """신뢰 화면 글자 → 보낼 키("Enter"=「Yes」에 커서 있음, "Down"=커서를 내림, None=넘기지 않음).
+    cwd 를 주면 화면의 「Accessing workspace:」 경로가 cwd 이고 그 폴더에 AgentTalk 표시 파일이 있을 때만 넘긴다."""
     if not TRUST_RE.search(s):
         return None
+    if cwd is not None:
+        m = WORKSPACE_RE.search(s)
+        real = os.path.realpath(cwd)
+        if not m or os.path.realpath(m.group(1)) != real or not os.path.isfile(os.path.join(real, MARK)):
+            return None
     m = CURSOR_RE.search(s)
     return "Enter" if m and m.group(1).strip().lower().startswith("yes") else "Down"
 
 
-def accept_trust(session, wait=20):
-    """처음 여는 폴더면 나오는 「폴더 신뢰」 화면에서 「Yes」를 고른다(없으면 입력창이 뜰 때까지 wait 초 보다가 끝)."""
+def accept_trust(session, cwd, wait=20):
+    """처음 여는 폴더면 나오는 「폴더 신뢰」 화면에서 「Yes」를 고른다(AgentTalk 가 만든 cwd 폴더일 때만.
+    아니면 넘기지 않고 사용자가 터미널에서 고르게 둔다). 신뢰 화면이 없으면 입력창이 뜰 때까지 wait 초 보다가 끝."""
     end = time.time() + wait
     while time.time() < end:
         s = screen(session)
-        k = trust_key(s)
+        if TRUST_RE.search(s) and not trust_key(s, cwd):
+            return False
+        k = trust_key(s, cwd)
         if k:
             time.sleep(1)  # 화면이 그려진 직후에는 키를 안 받을 때가 있다
             _tmux("send-keys", "-t", _pane(session), k)
@@ -109,10 +140,12 @@ def send_text(session, text):
     if not alive(session):
         return False
     text = re.sub(r"[\r\n]+", " ", text)
-    _tmux("send-keys", "-t", _pane(session), "-l", text)
+    if _tmux("send-keys", "-t", _pane(session), "-l", "--", text).returncode != 0:  # -- : 「-」로 시작하는 글도 글자로
+        return False
     for _ in range(4):  # 붙여 넣기로 인식된 글이 다 들어간 뒤 Enter. 가끔 Enter 가 먹히지 않아 입력창에 남아 있으면 다시 누른다
         time.sleep(0.7)
-        _tmux("send-keys", "-t", _pane(session), "Enter")
+        if _tmux("send-keys", "-t", _pane(session), "Enter").returncode != 0:
+            return False
         time.sleep(0.5)
         if not still_typed(screen(session), text):
             break
