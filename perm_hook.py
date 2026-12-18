@@ -39,20 +39,34 @@ def redact(text):
 
 
 def describe(tool, inp):
-    """권한 요청을 쉬운 말 한 줄(제목)과 자세한 내용으로(비밀값은 가림)."""
-    what, detail = _describe(tool, inp)
-    return what, redact(detail)
+    """권한 요청을 쉬운 말 제목(「파일 읽기: 이름」 등)과 짧은 내용으로. JSON 원문은 쓰지 않고, 비밀값은 가린다."""
+    what, detail = _describe(tool, inp if isinstance(inp, dict) else {})
+    return redact(what), redact(detail)
+
+
+def _short(v, n=60):
+    v = re.sub(r"\s+", " ", str(v or "")).strip()
+    return v[:n] + ("…" if len(v) > n else "")
 
 
 def _describe(tool, inp):
-    inp = inp if isinstance(inp, dict) else {}
+    path = str(inp.get("file_path") or inp.get("notebook_path") or inp.get("path") or "")
+    name = os.path.basename(path.rstrip("/")) or path
     if tool == "Bash":
-        return "명령 실행", (inp.get("description") or "") + "\n\n`" + str(inp.get("command", ""))[:1500] + "`"
+        cmd = str(inp.get("command", ""))
+        return f"명령 실행: {_short(inp.get('description') or cmd)}", "`" + cmd[:1500] + "`"
+    if tool == "Read":
+        return f"파일 읽기: {name}", path
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
-        return "파일 고치기/만들기", str(inp.get("file_path") or inp.get("notebook_path") or "")
-    if tool in ("WebFetch", "WebSearch"):
-        return "인터넷에서 찾아보기", str(inp.get("url") or inp.get("query") or "")
-    return f"도구 사용({tool})", json.dumps(inp, ensure_ascii=False)[:1500]
+        return f"파일 만들기·고치기: {name}", path
+    if tool in ("Glob", "Grep"):
+        return f"파일 찾기: {_short(inp.get('pattern'))}", path
+    if tool == "WebFetch":
+        return f"인터넷 페이지 보기: {_short(inp.get('url'))}", str(inp.get("url") or "")
+    if tool == "WebSearch":
+        return f"인터넷 검색: {_short(inp.get('query'))}", ""
+    lines = [f"- {k}: {_short(v, 120)}" for k, v in inp.items() if isinstance(v, (str, int, float, bool))][:6]
+    return f"도구 사용: {tool}", "\n".join(lines)
 
 
 def post_card(key, tool, inp):
