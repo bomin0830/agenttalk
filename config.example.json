@@ -34,5 +34,7 @@
   "agent_rules_file": "rules/ticket-agent-rules.md",
   "master_rules_file": "rules/master.md",
   "orca_profile_db": "~/Library/Application Support/orca/profiles/local-default/profile-state.db",
-  "hook_skip_prefixes": []
+  "hook_skip_prefixes": [],
+  "tmux_socket": "agenttalk",
+  "permission_wait_sec": 1800
 }

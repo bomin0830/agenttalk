@@ -10,3 +10,6 @@ state/
 *.pem
 __pycache__/
 .DS_Store
+# master 폴더를 이 폴더로 두면 at.py master-start 가 만드는 파일
+/CLAUDE.md
+/.claude/settings.local.json
