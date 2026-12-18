@@ -29,7 +29,7 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 
 `orca.enabled: false`(기본)이면 에이전트를 tmux 세션으로 띄운다. 필요한 것: tmux(`brew install tmux`), Claude Code.
 
-- master(총괄 비서): `python3 at.py master-start` → tmux 세션 `agenttalk-master`가 `fixed_rooms._master.worktree` 폴더에서 claude를 띄우고, 그 폴더 `CLAUDE.md`에 `rules/master.md`를 연결한다. 화면 master 방의 [감시 켜기]도 같은 일을 한다(떠 있으면 감시 켜라는 글을 보냄).
+- master(총괄 비서): `python3 at.py master-start` → tmux 세션 `agenttalk-master`가 `fixed_rooms._master.worktree` 폴더에서 claude를 띄우고, 그 폴더 `CLAUDE.md`에 `rules/master.md` 경로를 적어 매번 Read로 읽게 한다(폴더 밖 파일 `@`불러오기는 Claude Code 승인 전에는 읽히지 않아 쓰지 않음). 화면 master 방의 [감시 켜기]도 같은 일을 한다(떠 있으면 감시 켜라는 글을 보냄).
 - 담당 에이전트: 화면 [+ 추가](티켓 키 없이 제목만 써도 됨)나 방의 [에이전트 만들기]를 누르면 `workspaces_dir`(기본 `~/agenttalk-work`)`/<키>` 폴더에 규칙(`CLAUDE.local.md`)과 hook을 두고 tmux 세션 `agenttalk-<키>`로 바로 띄운다.
 - 「답장 입력중」 X는 그 세션에 Ctrl-C를 보내 멈추고, [채팅방 나가기]는 세션을 닫는다(작업 폴더는 남김).
 - 권한 창: 에이전트 폴더의 `.claude/settings.local.json`에 PermissionRequest hook(`perm_hook.py`)이 자동 등록된다. 에이전트가 허락을 구하면 방에 [허용]/[거절] 카드가 올라오고, 누른 답이 Claude Code로 돌아간다.

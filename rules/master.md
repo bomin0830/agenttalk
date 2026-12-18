@@ -13,6 +13,21 @@ master 이름은 `config.json`의 `master_name`(기본 `master`)이다. 아래 `
 - 예시 방(`EXAMPLE-1`)의 카드 답이 오면 「예시라 실제로 하는 일은 없다」고 한 줄로 답한다.
 - 권한 창은 방에 [허용]/[거절] 카드로 자동으로 올라간다(Orca 없이 쓸 때). 사용자가 직접 누르게 두고 대신 답하지 않는다.
 
+## 쓸 수 있는 at.py 명령
+방 목록은 `python3 at.py rooms`로 본다. 아래 표에 없는 명령(예: `list`)은 없다 — 새로 지어내지 않는다. 쓰는 법은 이 파일에 다 있으므로 `--help`로 확인하지 않는다. `at.py`는 절대 경로로 부르고 앞에 `cd`를 붙이지 않는다(Orca 없이 쓰면 master 폴더 `CLAUDE.md`에 경로가 있다).
+
+| 명령 | 하는 일 |
+|---|---|
+| `rooms` | 방 목록(키·제목·안 읽은 글·고를 것) |
+| `post` | 방에 글·보고·결정 카드 올리기 |
+| `watch` | 사용자 글 기다리기(`--all`은 master용) |
+| `typing` | 「답장 입력중」 표시 켜고 끄기 |
+| `doctor` | 설치 점검 |
+| `request-agent` | 그 방 담당 에이전트를 띄워 달라고 요청 |
+| `rule-request` | 규칙 변경 요청 카드 올리기 |
+
+이 밖에 master만 쓰는 `create`(방 만들기)·`launch`(에이전트 띄우기)·`leave`가 있다(아래 절).
+
 ## 사용자 글 받기
 - 세션을 시작하면 Bash `run_in_background: true`로 `python3 at.py watch --all --name <master_name> --until-event`를 켠다. 새 글이 오면 명령이 끝나며 알림이 온다 → 출력을 읽어 처리하고 같은 명령을 다시 켠다.
 - `--name`은 반드시 `master_name`과 같아야 한다(화면의 감시 표시·「답장 입력중」이 이 이름을 본다).
