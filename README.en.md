@@ -1,19 +1,51 @@
-# AgentTalk
+<h1 align="center">AgentTalk</h1>
 
-[한국어](README.md) · **New here? Read the [User Guide](docs/USER_GUIDE.en.md)** ([한국어 가이드](docs/USER_GUIDE.ko.md))
+<p align="center">
+  A local web tool where AI coding agents (Claude Code) and a human talk through per-ticket chat rooms
+</p>
 
-> **Paste this sentence into Claude Code:**
-> `Clone it with gh repo clone bomin0830/agenttalk ~/agenttalk, then read ~/agenttalk/INSTALL.md and install AgentTalk by following it step by step`
->
-> If Homebrew or gh is missing, install them first and finish `gh auth login` (with a GitHub account that has access to this private repo) before pasting. Repo: https://github.com/bomin0830/agenttalk
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-3776AB.svg?logo=python&logoColor=white">
+</p>
 
-A local web tool where AI coding agents (Claude Code) and a human talk through per-ticket chat rooms.
-One ticket = one room. Agents post reports, questions and decision cards with the `at.py` command; the human answers in the browser.
-The server uses only the Python standard library, and room data is stored as jsonl files in each room folder. The UI text is in Korean.
+<p align="center">
+  <a href="README.md">한국어</a> | <b>English</b>
+  &nbsp;·&nbsp;
+  New here? Read the <a href="docs/USER_GUIDE.en.md"><b>User Guide</b></a> (<a href="docs/USER_GUIDE.ko.md">한국어 가이드</a>)
+</p>
 
 ![Room with a decision card and progress reports](screenshots/room.png)
 
-## Features
+One ticket = one room. Agents post reports, questions and decision cards with the `at.py` command; the human answers in the browser.
+The server uses only the Python standard library, and room data is stored as jsonl files in each room folder. The UI text is in Korean.
+
+## 🚀 Quick start
+
+**Paste this sentence into Claude Code:**
+
+```text
+Clone it with gh repo clone bomin0830/agenttalk ~/agenttalk, then read ~/agenttalk/INSTALL.md and install AgentTalk by following it step by step
+```
+
+> [!NOTE]
+> If Homebrew or gh is missing, install them first and finish `gh auth login` (with a GitHub account that has access to this private repo) before pasting. Repo: https://github.com/bomin0830/agenttalk
+
+When the install finishes, open http://localhost:4900 (default port) in your browser. The [User Guide](docs/USER_GUIDE.en.md) explains how to use it.
+
+## Contents
+
+- [Features](#-features)
+- [Install and run (by hand)](#install-and-run-by-hand)
+- [Without Orca (tmux, default)](#without-orca-tmux-default)
+- [Access from a phone or another device](#access-from-a-phone-or-another-device)
+- [Agent-side commands](#agent-side-commands)
+- [Running master (with Orca)](#running-master-with-orca)
+- [Settings (config.json)](#settings-configjson)
+- [Security](#-security)
+- [License](#license)
+
+## ✨ Features
 
 - **One ticket = one room.** Each room has its own conversation, attachments and Markdown documents.
 - **Decision cards.** An agent posts options (`A|label|recommended|reason`); the human picks one in the browser and the choice goes back to the agent.
@@ -21,15 +53,19 @@ The server uses only the Python standard library, and room data is stored as jso
 - **Python standard library only.** No pip install. The browser UI uses `marked` and `DOMPurify` from `vendor/`.
 - **Markdown viewer.** Documents attached to a post open in a side panel.
 
-![Markdown document opened in the side panel](screenshots/doc-viewer.png)
+| Markdown document opened in the side panel | Decision card after the human picked option A |
+|---|---|
+| ![Markdown document opened in the side panel](screenshots/doc-viewer.png) | ![Decision card after the human picked option A](screenshots/decision-answered.png) |
 
-![Decision card after the human picked option A](screenshots/decision-answered.png)
+## Install and run (by hand)
 
-## Install and run
+For a first install, we recommend pasting the sentence in [Quick start](#-quick-start) into Claude Code (it follows [INSTALL.md](INSTALL.md)). To do it by hand, see below.
 
-For a first install, we recommend pasting the sentence above into Claude Code (it follows [INSTALL.md](INSTALL.md)). To do it by hand, see below.
-
-Requirements: Python 3.9+, zsh (`start.sh` and `stop.sh` are zsh scripts and run with the macOS default shell; on Linux install zsh or run `python3 server.py`). Without Orca (default): tmux and Claude Code. Optional: the [Orca](https://github.com/stablyai/orca) CLI (creates and closes agents automatically).
+| When | Requirements |
+|---|---|
+| Always | Python 3.9+, zsh (`start.sh` and `stop.sh` are zsh scripts and run with the macOS default shell; on Linux install zsh or run `python3 server.py`) |
+| Without Orca (default) | tmux, Claude Code |
+| Optional | The [Orca](https://github.com/stablyai/orca) CLI (creates and closes agents automatically) |
 
 ```sh
 cp config.example.json config.json   # change only what you need (defaults are used without a config file)
@@ -37,30 +73,40 @@ cp config.example.json config.json   # change only what you need (defaults are u
 ./stop.sh
 ```
 
-- Without Orca, use the config from step 3 of [INSTALL.md](INSTALL.md) instead of `config.example.json`. The example file sets `fixed_rooms._master.worktree` to `.`, so used as is, the master folder becomes this install folder.
 - To change only the port: `AGENTTALK_PORT=4950 ./start.sh`. To run in the foreground: `python3 server.py`.
 - Install check: `python3 at.py doctor` (shows Python, config, tmux, claude, server, master running and master watch as ✅/❌ with a fix for each; ⚠️ if the permission mode is `bypassPermissions`).
+
+> [!NOTE]
+> Without Orca, use the config from step 3 of [INSTALL.md](INSTALL.md) instead of `config.example.json`. The example file sets `fixed_rooms._master.worktree` to `.`, so used as is, the master folder becomes this install folder.
 
 ## Without Orca (tmux, default)
 
 With `orca.enabled: false` (default), agents run in tmux sessions. Requirements: tmux (`brew install tmux`), Claude Code.
 
-- master (the general assistant): `python3 at.py master-start` → tmux session `agenttalk-master` starts claude in the `fixed_rooms._master.worktree` folder (if not set, `<workspaces_dir>/master`) and writes the path of `rules/master.md` into that folder's `CLAUDE.md` so it is read with Read every time (`@` imports of files outside the folder are not used, because Claude Code does not read them until approved). The [감시 켜기] (turn on watch) button in the master room does the same (if master is running it sends a "turn on watch" line; if not, it starts master).
-- Room agents: [+ 추가] (add; a title is enough, the key is generated as `T-<MMDD>-<n>`) or the room's [에이전트 만들기] (create agent) button puts rules (`CLAUDE.local.md`) and hooks in `workspaces_dir` (default `~/agenttalk-work`)`/<key>` and starts the tmux session `agenttalk-<key>` right away. If a room with the same title already exists, you are taken to that room.
-- When an agent session ends, [멈춤 — 다시 띄우기] (stopped — restart) appears at the top of the room. It restarts the agent in the same folder.
-- The X next to "답장 입력중" (typing a reply) → [중단] (stop) sends Ctrl-C to that room's agent session (in the master room it only posts a stop message). [채팅방 나가기] (leave room) closes the session and archives the room (the work folder is kept).
-- Permission prompts: a PermissionRequest hook (`perm_hook.py`) is registered in the agent folder's `.claude/settings.local.json`. When the agent asks for permission, an [허용]/[거절] (Allow/Deny) card appears in the room and your answer goes back to Claude Code.
-  - The normal terminal permission prompt appears at the same time; it does not wait for the hook (checked with claude 2.1.352). Whichever answers first wins. If you answer first in the terminal (`tmux -L agenttalk attach -t agenttalk-<key>`), the card closes as "answered first in the terminal".
-  - If the card gets no answer for `permission_wait_sec` (default 1800 s), only the card closes (it is not denied). The terminal prompt stays open and must be answered there.
-  - If Claude Code's default permission mode is `bypassPermissions`, it never asks, so no cards appear. Keep the default permission mode to use cards (`at.py doctor` warns with ⚠️).
-  - Pre-allowed (no card): this install's `at.py` room and watch commands (post, watch, typing, doctor, rooms, request-agent, rule-request, `--help`; absolute path only), reading the two rule files, that room's folder and the work folder, and editing that room's `task-plan.md` (room agents only). Other file writes and commands ask via a card.
-  - `at.py post --from user` and `--from system` work only when a human types them in a real terminal (TTY). When not run from a terminal (agents, scripts), `--file`/`--image` only accept files inside the caller's own room folder and work folder (master: the master folder). Copy other files into the work folder first (no attachment limit in Orca mode).
-  - If a message arrives while watch is off (for example after Esc on a terminal permission prompt), the server sends one "[AgentTalk 감시 켜기]" line, only when the agent window is idle at the input box. Only one watch per name runs at a time (a second one exits at once with "already on").
-  - Secret masking (tokens, passwords) on cards is best effort. It does not catch every format.
-- Trust prompt: Claude's "Do you trust this folder?" prompt on first open is answered "Yes" automatically only in work folders AgentTalk made (the marker file `.agenttalk-workspace` exists and the path on screen is that folder).
-- Viewing a session: `tmux -L agenttalk attach -t agenttalk-<key>`, leave with `Ctrl-b d`. Sessions run on a dedicated tmux server (`-L agenttalk`, does not read `~/.tmux.conf`). Change the socket name with config `tmux_socket` (when one computer has more than one install). Questions you type directly in the terminal and their answers are also posted to the room (Stop hook `hook_chatlog.py`, registered automatically).
-- On first start (when there are no rooms), the server creates a welcome message in the master room and an example room (`EXAMPLE-1`).
-- Port/PID clashes: if one computer has more than one AgentTalk install, give each a different port. The PID file is `state/agenttalk-<port>.pid` in the install folder, so `stop.sh` stops only the server its own install started.
+- **master (the general assistant):** `python3 at.py master-start` → tmux session `agenttalk-master` starts claude in the `fixed_rooms._master.worktree` folder (if not set, `<workspaces_dir>/master`) and writes the path of `rules/master.md` into that folder's `CLAUDE.md` so it is read with Read every time (`@` imports of files outside the folder are not used, because Claude Code does not read them until approved). The [감시 켜기] (turn on watch) button in the master room does the same (if master is running it sends a "turn on watch" line; if not, it starts master).
+- **Room agents:** [+ 추가] (add; a title is enough, the key is generated as `T-<MMDD>-<n>`) or the room's [에이전트 만들기] (create agent) button puts rules (`CLAUDE.local.md`) and hooks in `workspaces_dir` (default `~/agenttalk-work`)`/<key>` and starts the tmux session `agenttalk-<key>` right away. If a room with the same title already exists, you are taken to that room.
+- **Restart:** When an agent session ends, [멈춤 — 다시 띄우기] (stopped — restart) appears at the top of the room. It restarts the agent in the same folder.
+- **Stop and leave:** The X next to "답장 입력중" (typing a reply) → [중단] (stop) sends Ctrl-C to that room's agent session (in the master room it only posts a stop message). [채팅방 나가기] (leave room) closes the session and archives the room (the work folder is kept).
+- **Permission prompts:** A PermissionRequest hook (`perm_hook.py`) is registered in the agent folder's `.claude/settings.local.json`. When the agent asks for permission, an [허용]/[거절] (Allow/Deny) card appears in the room and your answer goes back to Claude Code. Details are in the collapsed section below.
+- **Trust prompt:** Claude's "Do you trust this folder?" prompt on first open is answered "Yes" automatically only in work folders AgentTalk made (the marker file `.agenttalk-workspace` exists and the path on screen is that folder).
+- **Viewing a session:** `tmux -L agenttalk attach -t agenttalk-<key>`, leave with `Ctrl-b d`. Sessions run on a dedicated tmux server (`-L agenttalk`, does not read `~/.tmux.conf`). Change the socket name with config `tmux_socket` (when one computer has more than one install). Questions you type directly in the terminal and their answers are also posted to the room (Stop hook `hook_chatlog.py`, registered automatically).
+- **First start:** When there are no rooms, the server creates a welcome message in the master room and an example room (`EXAMPLE-1`).
+
+<details>
+<summary><b>Permission cards in detail</b></summary>
+
+- The normal terminal permission prompt appears at the same time; it does not wait for the hook (checked with claude 2.1.352). Whichever answers first wins. If you answer first in the terminal (`tmux -L agenttalk attach -t agenttalk-<key>`), the card closes as "answered first in the terminal".
+- If the card gets no answer for `permission_wait_sec` (default 1800 s), only the card closes (it is not denied). The terminal prompt stays open and must be answered there.
+- If Claude Code's default permission mode is `bypassPermissions`, it never asks, so no cards appear. Keep the default permission mode to use cards (`at.py doctor` warns with ⚠️).
+- Pre-allowed (no card): this install's `at.py` room and watch commands (post, watch, typing, doctor, rooms, request-agent, rule-request, `--help`; absolute path only), reading the two rule files, that room's folder and the work folder, and editing that room's `task-plan.md` (room agents only). Other file writes and commands ask via a card.
+- `at.py post --from user` and `--from system` work only when a human types them in a real terminal (TTY). When not run from a terminal (agents, scripts), `--file`/`--image` only accept files inside the caller's own room folder and work folder (master: the master folder). Copy other files into the work folder first (no attachment limit in Orca mode).
+- If a message arrives while watch is off (for example after Esc on a terminal permission prompt), the server sends one "[AgentTalk 감시 켜기]" line, only when the agent window is idle at the input box. Only one watch per name runs at a time (a second one exits at once with "already on").
+- Secret masking (tokens, passwords) on cards is best effort. It does not catch every format.
+
+</details>
+
+> [!NOTE]
+> Port/PID clashes: if one computer has more than one AgentTalk install, give each a different port. The PID file is `state/agenttalk-<port>.pid` in the install folder, so `stop.sh` stops only the server its own install started.
 
 ## Access from a phone or another device
 
@@ -68,6 +114,9 @@ With `orca.enabled: false` (default), agents run in tmux sessions. Requirements:
 2. Put the address the device uses (Tailscale IP, host name) in `extra_hosts` and restart the server.
 3. The first time, open `http://<address>:<port>/?t=<token>`. The token is the value in `state/phone-token`, created when the server first starts. After that a cookie is kept, so `?t=` is not needed.
 4. If moving the token is a hassle, use the 6-digit one-time code (10 minutes) from `python3 at.py pair-code` as `?t=<code>`.
+
+> [!WARNING]
+> Do not put the server behind a proxy or tunnel. Use only this method for other devices. See [Security](#-security) for why.
 
 ## Agent-side commands
 
@@ -86,6 +135,9 @@ See `python3 at.py -h` and the description at the top of the file for all comman
 
 master is a Claude Code session that answers messages in rooms without a ticket agent and starts ticket agents. Its rules are `rules/master.md`; ticket agent rules are `rules/ticket-agent-rules.md` (change with `master_rules_file` / `agent_rules_file`).
 
+<details>
+<summary><b>Steps to run master with Orca</b></summary>
+
 1. Open Claude Code in the `root` folder (a git repo registered in Orca) and have it read `rules/master.md`.
 2. Turn on watch: `python3 at.py watch --all --name <master_name> --until-event` (Bash in the background). `--name` must equal `master_name`.
 3. When [+ 추가] or [에이전트 생성 요청] (request agent) is used, watch prints `[에이전트 생성 요청] <key> …`. master checks the rule files and runs `python3 at.py launch --room <key>`. launch creates an Orca worktree at `<workspaces_dir>/<key>`, adds `CLAUDE.local.md` (paths to the rule files) and hooks, and starts Claude Code.
@@ -95,9 +147,14 @@ In Orca mode, leaving the ticket key empty in [+ 추가] does not create a room;
 
 Ticket agent folders get the Stop hook (`hook_chatlog.py`) automatically. To also post an Orca master's terminal conversation to the room, add `python3 <this folder>/hook_chatlog.py` as a Claude Code Stop hook in the master folder.
 
+</details>
+
 ## Settings (config.json)
 
 Relative paths are based on `root`. Empty means the default.
+
+<details>
+<summary><b>Open the full settings table</b></summary>
 
 | Key | Default | Description |
 |---|---|---|
@@ -128,15 +185,27 @@ Relative paths are based on `root`. Empty means the default.
 | `agent_rules_file`, `master_rules_file` | `rules/ticket-agent-rules.md`, `rules/master.md` in this folder | Rule files agents read every time |
 | `orca_profile_db`, `hook_skip_prefixes` | Orca default location, `[]` | Used by the hook to skip automated prompts |
 
-Keep the Jira token in `~/.config/agenttalk/jira.env` (mode 600), not in the config file: `JIRA_EMAIL=…`, `JIRA_API_TOKEN=…`.
+</details>
 
-## Security
+> [!NOTE]
+> Keep the Jira token in `~/.config/agenttalk/jira.env` (mode 600), not in the config file: `JIRA_EMAIL=…`, `JIRA_API_TOKEN=…`.
+
+## 🔒 Security
+
+> [!WARNING]
+> - **Permission cards are not a security boundary.** Other agents or programs running as the same user can forge an answer in the room files. The hook only accepts A (Allow) or B (Deny) chosen by the user (role=user), but commands that must be blocked should be blocked with Claude Code permission rules (deny).
+> - **Do not put the server behind a proxy or tunnel** (tailscale serve/funnel, ngrok, ssh -R, etc.). Requests then look like loopback to the server and open without a token. For other devices use only the method in "Access from a phone or another device".
+> - **Room messages and attachments are stored as plain files in the room folder, without encryption. Do not write password or token values in a room.** Secret masking on cards is also best effort and does not catch every format.
+
+<details>
+<summary><b>Allowed access and how data is stored</b></summary>
 
 - Binds to 0.0.0.0, but only loopback is allowed directly; the `remote_network` range needs the token cookie; everything else gets 403.
-- **Permission cards are not a security boundary.** Other agents or programs running as the same user can forge an answer in the room files. The hook only accepts A (Allow) or B (Deny) chosen by the user (role=user), but commands that must be blocked should be blocked with Claude Code permission rules (deny).
-- **Do not put the server behind a proxy or tunnel** (tailscale serve/funnel, ngrok, ssh -R, etc.). Requests then look like loopback to the server and open without a token. For other devices use only the method in "Access from a phone or another device".
-- Room messages and attachments are stored as plain files in the room folder, without encryption. Do not write password or token values in a room.
 - Tokens, certificates and session state live in `state/` and are not committed (`.gitignore`).
 - Room data (`docs/`) is not committed either, except the user guide files.
 
-License: MIT
+</details>
+
+## License
+
+[MIT](LICENSE)
