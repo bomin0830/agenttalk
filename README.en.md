@@ -115,8 +115,26 @@ With `orca.enabled: false` (default), agents run in tmux sessions. Requirements:
 3. The first time, open `http://<address>:<port>/?t=<token>`. The token is the value in `state/phone-token`, created when the server first starts. After that a cookie is kept, so `?t=` is not needed.
 4. If moving the token is a hassle, use the 6-digit one-time code (10 minutes) from `python3 at.py pair-code` as `?t=<code>`.
 
+### Access through a tunnel (ngrok, cloudflared)
+
+You can also open it through a tunnel address without a VPN. This works only when `tunnel_hosts` is set.
+
+1. Put the ending of the tunnel address in `tunnel_hosts` and restart the server. Example: `"tunnel_hosts": [".ngrok-free.app", ".ngrok-free.dev", ".ngrok.app", ".trycloudflare.com"]`. The ending of an ngrok address depends on your account and plan, so put the ending that matches the address ngrok gives you. With the default `[]`, requests through a tunnel that passes the Host unchanged (the default) get 403, and requests through a tunnel that rewrites the Host to `localhost` get 401 without the token.
+2. Open the tunnel to the server's http port: `ngrok http 4900` or `cloudflared tunnel --url http://localhost:4900`. Do not use options that rewrite the Host (`--host-header`, `--http-host-header`); with them, posting and answering cards are blocked with 403.
+3. The first time, open `https://<tunnel address>/?t=<token>` or `https://<tunnel address>/?t=<6-digit pair-code>`. A cookie is kept, so `?t=` is not needed after that.
+
+| Tunnel | Status |
+|---|---|
+| cloudflared quick tunnel (`cloudflared tunnel --url …`) | Verified |
+| ngrok (`ngrok http …`) | Not verified (goes through the same checks, but not tested directly) |
+
+- A request that came through a tunnel needs the token (cookie or `?t=`) even though it arrives from this computer. The server recognizes it by the headers the tunnel adds (`X-Forwarded-For`, `Forwarded`, `CF-*`, `ngrok-*`, etc.). Icons and the manifest also need the token.
+- Posts and card answers (POST) through a tunnel are accepted only when the `Origin` the browser sends equals the tunnel address. A request without `Origin` is rejected.
+- A cookie issued through a tunnel always gets `Secure`, whatever `X-Forwarded-Proto` says. So open the tunnel address over https.
+
 > [!WARNING]
-> Do not put the server behind a proxy or tunnel. Use only this method for other devices. See [Security](#-security) for why.
+> - Do not share the tunnel address. Treat the token like a password, and turn the tunnel off when you are not using it.
+> - Do not open a tunnel without setting `tunnel_hosts`. Never use TCP tunnels that add no headers (`ssh -R`, `ngrok tcp`, etc.), whatever the settings. See [Security](#-security) for why.
 
 ## Agent-side commands
 
@@ -173,6 +191,7 @@ Relative paths are based on `root`. Empty means the default.
 | `events_dir` | none | Folder to also export the old log format to (off if empty) |
 | `extra_hosts` | `[]` | IPs and host names used when connecting from a phone or another device |
 | `remote_network` | none (local only) | Network range allowed with a token (e.g. Tailscale `100.64.0.0/10`). `null` = local only |
+| `tunnel_hosts` | `[]` (off) | Tunnel address endings allowed with a token (e.g. `.ngrok-free.app`, `.ngrok-free.dev`, `.trycloudflare.com`). Values with only one label, such as `.app`, are ignored. Addresses with a port are rejected |
 | `utc_offset_hours` | 9 | Time zone for displayed times |
 | `jira.site` | none | e.g. `https://<site>.atlassian.net`. Empty hides the Jira button. When set, the token in `~/.config/agenttalk/jira.env` is used |
 | `jira.transitions` | empty | Target status ids for the status menu. Empty entries are hidden |
@@ -194,13 +213,13 @@ Relative paths are based on `root`. Empty means the default.
 
 > [!WARNING]
 > - **Permission cards are not a security boundary.** Other agents or programs running as the same user can forge an answer in the room files. The hook only accepts A (Allow) or B (Deny) chosen by the user (role=user), but commands that must be blocked should be blocked with Claude Code permission rules (deny).
-> - **Do not put the server behind a proxy or tunnel** (tailscale serve/funnel, ngrok, ssh -R, etc.). Requests then look like loopback to the server and open without a token. For other devices use only the method in "Access from a phone or another device".
+> - **Use tunnels and proxies only as described in "Access through a tunnel (ngrok, cloudflared)" above.** The server recognizes tunnel requests by the headers the tunnel adds and asks for the token. Tunnels that add no headers (`ssh -R`, `ngrok tcp`, etc.) or settings that strip those headers cannot be recognized, so requests look like they come from this computer and open without a token. Do not use them.
 > - **Room messages and attachments are stored as plain files in the room folder, without encryption. Do not write password or token values in a room.** Secret masking on cards is also best effort and does not catch every format.
 
 <details>
 <summary><b>Allowed access and how data is stored</b></summary>
 
-- Binds to 0.0.0.0, but only loopback is allowed directly; the `remote_network` range needs the token cookie; everything else gets 403.
+- Binds to 0.0.0.0, but only loopback is allowed directly; the `remote_network` range and requests through a tunnel need the token cookie; everything else gets 403.
 - Tokens, certificates and session state live in `state/` and are not committed (`.gitignore`).
 - Room data (`docs/`) is not committed either, except the user guide files.
 

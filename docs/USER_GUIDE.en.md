@@ -184,7 +184,7 @@ To leave, press `Ctrl-b`, then `d`. Questions you type directly in this window a
 
 ## 9. Security notes
 
-- AgentTalk opens only on this computer (`localhost`). To use it from a phone or another device, use only the method in "Access from a phone or another device" in the [README](../README.en.md).
-- Do not put it behind a tunnel or proxy such as ngrok or tailscale funnel. Anyone could then open it without a token.
+- AgentTalk opens only on this computer (`localhost`). To use it from a phone or another device, use only the method in "Access from a phone or another device" in the [README](../README.en.md). Use a tunnel (ngrok, cloudflared) only with `tunnel_hosts` set as in "Access through a tunnel" there; even then the token is needed.
+- Do not put it behind any other tunnel or proxy (such as TCP tunnels like `ssh -R`). Anyone could then open it without a token. Do not share the tunnel address, and turn the tunnel off when you are not using it.
 - Do not write secrets such as passwords, tokens or card numbers in a room. Room messages and attachments are stored as plain files without encryption, and agents read them too. If a login is needed, do it yourself and just say "done".
 - Read permission cards before you press a button. See the notes in "5. Answering cards".

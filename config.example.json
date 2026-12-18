@@ -16,6 +16,7 @@
   "events_dir": null,
   "extra_hosts": [],
   "remote_network": null,
+  "tunnel_hosts": [],
   "utc_offset_hours": 9,
   "jira": {
     "site": "",

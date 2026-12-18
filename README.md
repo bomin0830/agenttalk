@@ -115,8 +115,26 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 3. 처음 한 번 `http://<주소>:<포트>/?t=<토큰>`으로 연다. 토큰은 서버가 처음 뜰 때 만든 `state/phone-token` 파일의 값이다. 한 번 열면 쿠키가 남아 다음부터는 `?t=` 없이 열린다.
 4. 토큰을 옮기기 번거로우면 `python3 at.py pair-code`가 내는 6자리 1회용 코드(10분)를 `?t=<코드>`로 써도 된다.
 
+### 터널(ngrok·cloudflared)로 접속
+
+VPN 없이 터널 주소로 열 수도 있다. `tunnel_hosts`를 켠 경우에만 된다.
+
+1. `tunnel_hosts`에 터널 주소의 끝부분을 넣고 서버를 다시 띄운다. 예: `"tunnel_hosts": [".ngrok-free.app", ".ngrok-free.dev", ".ngrok.app", ".trycloudflare.com"]`. ngrok은 계정·요금제에 따라 주소 끝부분이 다르니, ngrok이 준 주소에 맞는 끝부분을 넣는다. 기본값 `[]`이면 Host를 그대로 넘기는 터널(기본 설정)로 온 요청은 403, Host를 `localhost`로 바꿔 넘기는 터널로 온 요청은 토큰이 없으면 401.
+2. 서버의 http 포트로 터널을 연다: `ngrok http 4900` 또는 `cloudflared tunnel --url http://localhost:4900`. Host를 바꾸는 옵션(`--host-header`, `--http-host-header`)은 쓰지 않는다(쓰면 글쓰기·카드 답이 403으로 막힌다).
+3. 처음 한 번 `https://<터널 주소>/?t=<토큰>` 또는 `https://<터널 주소>/?t=<pair-code 6자리>`로 연다. 쿠키가 남아 다음부터는 `?t=` 없이 열린다.
+
+| 터널 | 상태 |
+|---|---|
+| cloudflared quick tunnel(`cloudflared tunnel --url …`) | 확인됨 |
+| ngrok(`ngrok http …`) | 확인 못 함(같은 검사를 받지만 직접 시험하지 못함) |
+
+- 터널을 거친 요청은 이 컴퓨터 안에서 와도 토큰(쿠키·`?t=`)이 있어야 열린다. 터널이 붙이는 헤더(`X-Forwarded-For`·`Forwarded`·`CF-*`·`ngrok-*` 등)로 알아본다. 아이콘·manifest도 토큰 없이는 안 열린다.
+- 터널로 온 글쓰기·카드 답(POST)은 브라우저가 보내는 `Origin`이 터널 주소와 같을 때만 받는다. `Origin`이 없으면 거부한다.
+- 터널로 받은 쿠키에는 항상 `Secure`가 붙는다(`X-Forwarded-Proto` 값과 상관없음). 그래서 터널 주소는 https로 연다.
+
 > [!WARNING]
-> 프록시·터널 뒤에 두지 말 것. 다른 기기 접속은 이 방법만 쓴다. 이유는 [보안](#-보안) 참고.
+> - 터널 주소를 남에게 알리지 말 것. 토큰은 비밀번호처럼 다루고, 쓰지 않을 때는 터널을 끈다.
+> - `tunnel_hosts`를 켜지 않은 채 터널을 열지 말 것. 헤더를 붙이지 않는 TCP 터널(`ssh -R`, `ngrok tcp` 등)은 어떤 설정으로도 쓰지 말 것. 이유는 [보안](#-보안) 참고.
 
 ## 에이전트 쪽 명령
 
@@ -173,6 +191,7 @@ Orca 모드에서 [+ 추가]에 티켓 키를 비우면 방을 만들지 않고 
 | `events_dir` | 없음 | 옛 로그 형식으로도 내보낼 폴더(없으면 끔) |
 | `extra_hosts` | `[]` | 폰 등 다른 기기에서 접속할 때 쓰는 IP·호스트 이름 |
 | `remote_network` | 없음(로컬만) | 토큰을 받고 접속을 허용할 대역(예: Tailscale `100.64.0.0/10`). `null`이면 로컬만 |
+| `tunnel_hosts` | `[]`(꺼짐) | 토큰을 받고 접속을 허용할 터널 주소 끝부분(예: `.ngrok-free.app`, `.ngrok-free.dev`, `.trycloudflare.com`). `.app`처럼 이름 칸이 하나뿐인 값은 무시. 포트가 붙은 주소는 거부 |
 | `utc_offset_hours` | 9 | 시간 표시 기준 |
 | `jira.site` | 없음 | 예: `https://<사이트>.atlassian.net`. 비우면 Jira 버튼을 숨긴다. 채우면 `~/.config/agenttalk/jira.env` 토큰이 자동으로 쓰인다 |
 | `jira.transitions` | 비움 | 상태 바꾸기 메뉴의 목표 상태 id. 비운 항목은 숨김 |
@@ -194,13 +213,13 @@ Orca 모드에서 [+ 추가]에 티켓 키를 비우면 방을 만들지 않고 
 
 > [!WARNING]
 > - **권한 카드는 보안 경계가 아니다.** 같은 계정으로 도는 다른 에이전트·프로그램은 방 파일에 답을 위조해 쓸 수 있다. hook은 사용자(role=user)가 고른 A(허용)·B(거절)만 받지만, 꼭 막아야 하는 명령은 Claude Code 권한 규칙(deny)으로 막는다.
-> - **프록시·터널(tailscale serve/funnel, ngrok, ssh -R 등) 뒤에 두지 말 것.** 서버에는 요청이 loopback에서 온 것으로 보여 토큰 없이 열린다. 다른 기기 접속은 위 「폰 등 다른 기기에서 접속」 방법만 쓴다.
+> - **터널·프록시는 위 「터널(ngrok·cloudflared)로 접속」 방법으로만 쓴다.** 서버는 터널이 붙이는 헤더로 터널 요청을 알아보고 토큰을 요구한다. 헤더를 붙이지 않는 터널(`ssh -R`, `ngrok tcp` 등)이나 그 헤더를 지우는 설정은 서버가 알아볼 수 없어 이 컴퓨터에서 온 요청처럼 토큰 없이 열리므로 쓰지 말 것.
 > - **방 글·첨부는 암호화 없이 방 폴더 파일에 그대로 저장된다. 비밀번호·토큰 값은 방에 쓰지 않는다.** 카드의 비밀값 가리기도 최선 노력이라 모든 형식을 가리지는 못한다.
 
 <details>
 <summary><b>접속 허용 범위와 저장 방식</b></summary>
 
-- 0.0.0.0에 바인드하지만 loopback만 바로 허용, `remote_network` 대역은 토큰 쿠키가 있어야 하고, 나머지는 403.
+- 0.0.0.0에 바인드하지만 loopback만 바로 허용, `remote_network` 대역과 터널을 거친 요청은 토큰 쿠키가 있어야 하고, 나머지는 403.
 - 토큰·인증서·세션 상태는 `state/`에 생기며 git에 넣지 않는다(`.gitignore`).
 - 방 데이터(`docs/`)도 사용자 가이드 파일 빼고 git에 넣지 않는다.
 
