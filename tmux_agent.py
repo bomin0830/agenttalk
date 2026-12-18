@@ -11,12 +11,17 @@ TRUST_RE = re.compile(r"trust (?:the files in )?this folder|Do you trust", re.I)
 CURSOR_RE = re.compile(r"^\s*❯\s*(?:\d+\.\s*)?(.*)$", re.M)
 WORKSPACE_RE = re.compile(r"Accessing workspace:\s*\n\s*(\S.*?)\s*$", re.M)
 MARK = ".agenttalk-workspace"  # AgentTalk 가 만든 작업 폴더 표시(이 폴더만 신뢰 화면을 자동으로 넘긴다)
-# 이 세션(AgentTalk 를 띄운 Claude Code 등)의 변수는 새 claude 에 넘기지 않는다. 로그인·설정 위치(CLAUDE_CONFIG_DIR 등)는 남긴다
-SESSION_VARS = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-                "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_PID", "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT",
-                "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS")
-KEEP_VARS = {"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN",
-             "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"}
+# 새 claude 에 넘길 환경변수는 아래 허용 목록만(env -i 와 같은 효과). 이 설치를 부른 Claude Code·터미널 앱의 세션 변수
+# (CLAUDECODE·CLAUDE_CODE_*·앱 hook 토큰 등)와 tmux 서버에 물려 있던 변수는 지운다. 값은 명령줄에 쓰지 않는다(이름만 -u).
+KEEP_EXACT = {"HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION",
+              "TMUX", "TMUX_PANE", "SSH_AUTH_SOCK", "__CF_USER_TEXT_ENCODING", "CLAUDE_CONFIG_DIR", "AGENTTALK_CONFIG", "AGENTTALK_ROOMS",
+              "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+              "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CLOUD_ML_REGION", "GOOGLE_APPLICATION_CREDENTIALS",
+              # 로그인·사용 방식(Bedrock·Vertex·OAuth 토큰)
+              "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN",
+              "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"}
+KEEP_PREFIX = ("LC_", "ANTHROPIC_", "AWS_", "VERTEX_REGION_")
+BASE_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 
 
 class TmuxMissing(RuntimeError):
@@ -40,10 +45,34 @@ def session_name(key):
     return PREFIX + re.sub(r"[^\w\-]", "_", key.lstrip("_") or "room")
 
 
-def unset_vars(environ=None):
-    """새 claude 에서 지울 변수 이름: 정해 둔 세션 변수 + 지금 있는 CLAUDE_CODE_* (로그인용 KEEP_VARS 제외)."""
+def kept(name):
+    return name in KEEP_EXACT or name.startswith(KEEP_PREFIX)
+
+
+def tmux_global_names():
+    """tmux 서버 전역 환경의 변수 이름(서버가 없으면 빈 집합). 새 세션은 이 값을 물려받는다."""
+    try:
+        p = _tmux("show-environment", "-g")
+    except TmuxMissing:
+        return set()
+    return {l.lstrip("-").split("=", 1)[0] for l in p.stdout.splitlines() if l.strip()} if p.returncode == 0 else set()
+
+
+def unset_vars(environ=None, extra=()):
+    """새 claude 에서 지울 변수 이름: 이 프로세스·tmux 서버에 있는 변수 중 허용 목록 밖 전부(PATH 는 clean_path 로 바꿔 넣음)."""
     environ = os.environ if environ is None else environ
-    return sorted(set(SESSION_VARS) | {k for k in environ if k.startswith("CLAUDE_CODE_") and k not in KEEP_VARS})
+    return sorted(n for n in set(environ) | set(extra) if n and n != "PATH" and not kept(n))
+
+
+def clean_path(path=None, claude=None):
+    """PATH 에서 Claude Code 세션 전용 폴더(CLAUDE_CONFIG_DIR·~/.claude 아래, rm-guard 등)와 없는 폴더를 빼고 기본 폴더를 보탠다."""
+    bad = [os.path.realpath(d) + os.sep for d in (os.environ.get("CLAUDE_CONFIG_DIR"), os.path.expanduser("~/.claude")) if d]
+    out = []
+    for d in (path if path is not None else os.environ.get("PATH", "")).split(os.pathsep) + ([os.path.dirname(claude)] if claude else []) + list(BASE_PATH):
+        r = os.path.realpath(d) + os.sep if d else ""
+        if d and os.path.isdir(d) and not any(r.startswith(b) for b in bad) and "rm-guard" not in d and d not in out:
+            out.append(d)
+    return os.pathsep.join(out)
 
 
 def mark_workspace(cwd):
@@ -81,7 +110,8 @@ def start(session, cwd, prompt):
     for k in ("AGENTTALK_CONFIG", "AGENTTALK_ROOMS"):
         if os.environ.get(k):
             env += ["-e", f"{k}={os.environ[k]}"]
-    cmd = " ".join(["env"] + [f"-u {v}" for v in unset_vars()] + [shlex.quote(cl), shlex.quote(prompt)])
+    cmd = " ".join(["env"] + [f"-u {shlex.quote(v)}" for v in unset_vars(extra=tmux_global_names())]
+                   + [shlex.quote("PATH=" + clean_path(claude=cl)), shlex.quote(cl), shlex.quote(prompt)])
     p = _tmux("new-session", "-d", "-s", session, "-x", "200", "-y", "50", "-c", cwd, *env, cmd)
     if p.returncode != 0:
         raise RuntimeError("tmux 세션 시작 실패: " + (p.stderr or p.stdout).strip()[:200])
