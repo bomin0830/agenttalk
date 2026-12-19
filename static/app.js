@@ -54,10 +54,15 @@ async function api(path, body) {
   const opt = body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
   const r = await fetch(path, opt);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.code || ('http_' + r.status));
+  if (!r.ok) { const e = new Error(j.code || ('http_' + r.status)); e.detail = j.detail; throw e; }
   return j;
 }
 const enc = k => encodeURIComponent(k);
+const tmuxMode = () => S.cfg.mode === 'tmux'; // Orca 없이 tmux 로 에이전트를 띄우는 설치
+const launching = a => !!a.launchingAt && Date.now() / 1000 - a.launchingAt < 60; // 띄우기 시작 뒤 60초(서버 LAUNCH_GRACE)
+// 세션이 죽었는데 상태만 남은 방. requested 는 실제로 띄우기를 시작한 방(launchingAt)만 — request-agent 요청만 있는 방은 아님
+const stalled = room => { const a = room.agent || {}; return tmuxMode() && !room.fixed && room.sessionAlive === false && !launching(a) && (a.state === 'running' || (a.state === 'requested' && !!a.launchingAt)); };
+const errText = e => e.message === 'tmux_missing' ? e.detail : '실패: ' + e.message;
 
 // ---------- 시각 ----------
 function hm(ts) {
@@ -129,6 +134,8 @@ async function selectRoom(key) {
     S.jira.open = false;
     CZ.seen = null; CZ.q = []; CZ.anim.clear();
     S.active = key; loadDraft(key);
+    state.md.open = key in mdByRoom ? mdByRoom[key] : mdDefault; // MD 칸 열림·닫힘은 방마다 따로
+    syncPanels();
   }
   if (!state.chat.open) { state.chat.open = true; syncPanels(); }
   renderList();
@@ -139,7 +146,7 @@ async function loadMsgs(scroll) {
   if (!S.active) return renderChat(false);
   let j;
   try { j = await api(`/api/rooms/${enc(S.active)}/messages`); } catch (e) { return; }
-  const sig = JSON.stringify([j.messages.length, j.messages.at(-1)?.id, j.messages.filter(m => m.type === 'DECISION' && m.status !== 'PENDING').length, j.room.alive, j.room.agent && j.room.agent.state, (j.room.watchers || []).map(w => w.on + w.last + w.ago), (j.typing || []).map(t => t.id)]);
+  const sig = JSON.stringify([j.messages.length, j.messages.at(-1)?.id, j.messages.filter(m => m.type === 'DECISION' && m.status !== 'PENDING').length, j.room.alive, j.room.sessionAlive, j.room.agent && j.room.agent.state, (j.room.watchers || []).map(w => w.on + w.last + w.ago), (j.typing || []).map(t => t.id)]);
   if (sig === S.msgsSig) return;
   const box = $('msgs');
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -152,10 +159,12 @@ async function loadMsgs(scroll) {
 }
 function agentLabel(room) {
   const a = room.agent || {};
+  if (room.key === '_master' && tmuxMode()) return `총괄 비서(${S.cfg.master}) — 여기에 쓰면 ${S.cfg.master}가 답하고, 필요하면 담당 에이전트를 만들어 줍니다`;
   if (room.fixed) return '고정 방';
+  if (stalled(room)) return '에이전트 멈춤 — [다시 띄우기]를 눌러 주세요';
   if (a.state === 'running') return room.alive ? '티켓 에이전트 감시 중' : '티켓 에이전트 실행됨(감시 대기)';
   if (a.state === 'leaving') return '나가는 중…';
-  if (a.state === 'requested') return `에이전트 생성 대기(${S.cfg.master}가 규칙 확인 뒤 띄움)`;
+  if (a.state === 'requested') return tmuxMode() && a.launchingAt ? '담당 에이전트를 띄우는 중…' : `에이전트 생성 대기(${S.cfg.master}가 규칙 확인 뒤 띄움)`;
   return '에이전트 없음';
 }
 // _master 방 위 master 감시 상태 한 줄. 둘 중 하나라도 꺼지면 꺼짐 + [감시 켜기]
@@ -184,7 +193,10 @@ function renderChat(scroll) {
    <div class="ch-r"><button class="ghost mob" data-act="mdocs" title="문서 보기">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="이 방 대화 검색">${icon('search')}<span>검색</span></button>
    ${room.fixed ? '' : `<button class="ghost" data-act="pin" data-k="${esc(room.key)}" title="왼쪽 목록 「고정 방」에 고정하거나 해제">${icon('pin')}<span>${r.pinned ? '고정 해제' : '고정'}</span></button>`}
    ${room.jira && S.cfg.jiraSite ? jiraHtml(room.jira) : ''}
-   ${!room.fixed && !['running', 'leaving', 'requested'].includes((room.agent || {}).state) ? `<button class="ghost" data-act="launch" title="master 방에 생성 요청을 올립니다(${esc(S.cfg.master)}가 규칙 확인 뒤 띄움)">${icon('play')}<span>에이전트 생성 요청</span></button>` : ''}
+   ${stalled(room) ? `<button class="ghost" data-act="launch" title="에이전트 창이 꺼져 있습니다. 같은 폴더에서 다시 띄웁니다">${icon('play')}<span>멈춤 — 다시 띄우기</span></button>` : ''}
+   ${!room.fixed && room.source !== 'example' && !['running', 'leaving', 'requested'].includes((room.agent || {}).state) ? (tmuxMode()
+     ? `<button class="ghost" data-act="launch" title="이 방 전용 담당 에이전트를 바로 띄웁니다">${icon('play')}<span>에이전트 만들기</span></button>`
+     : `<button class="ghost" data-act="launch" title="master 방에 생성 요청을 올립니다(${esc(S.cfg.master)}가 규칙 확인 뒤 띄움)">${icon('play')}<span>에이전트 생성 요청</span></button>`) : ''}
    ${!room.fixed ? `<button class="ghost" data-act="openLeave" title="채팅방 나가기 및 에이전트 세션 정리">${icon('power')}<span>채팅방 나가기</span></button>` : ''}
    <button class="x" data-act="toggle" data-p="chat" title="채팅방 창 닫기">${icon('x')}</button></div>`;
   renderWatch(room.watchers);
@@ -259,6 +271,10 @@ const CZ_RE = new RegExp([
   czW('개놈', 1), '(?<![0-9일이삼사오육칠팔구십백몇여]\\s?)' + czW('개년', 1), czW('개자식', 1), czW('개소리', 1), czW('개같', 1), '썅+', czW('쌍놈'), czW('쌍년'),
   czW('새꺄'), czW('새키') + '(?![우워])', czW('색히'), '씹+(?![다어었는고을기히혀으겠지네])', '(?<![가-힣])(?<![이가은는]\\s)' + czW('꺼지라'), czW('등신') + '(?!대)',
   czW('호로') + CZ_SEP + '(?:새끼|자식|놈|년)', '(?<![가-힣])' + czW('니미'), czW('느금'), '(?:니|느그|너희?)\\s?(?:애미|애비)', '(?:애미|애비)\\s?(?:뒤진|없는|애비|애미)',
+  // 12-17 보강: 씨발 모음 변형(씨~벌·씨빨·씨팔·쒸발·시벌·쉬팔 등). 예외: 벌써·벌레·벌금·벌점·벌칙, 시팔·시벌은 앞에 한글이 붙으면 제외(십시팔 등)
+  '(?<!수박)[씨쒸]+' + CZ_SEP + '[벌빨팔뻘]+(?![써레금점칙])', '(?<![가-힣])[시쉬]+' + CZ_SEP + '[벌빨팔뻘]+(?![써레금점칙])',
+  // 띄어 쓴 꼴(씨 발, 시 ~ 벌)은 앞뒤가 떨어진 한 단어일 때만(아저씨 발, 김 씨 발표, 이 씨~ 벌써, 3시 발 열차 제외). 「시 팔」은 신체 팔과 겹쳐 씨·쒸만
+  '(?<![가-힣0-9])(?:[씨쒸]+' + CZ_SEPS + '[발벌빨팔뻘]+|[시쉬]+' + CZ_SEPS + '[발벌빨뻘]+)(?![가-힣])',
 ].join('|'), 'g');
 const czMask = t => String(t ?? '').replace(CZ_RE, w => '●'.repeat(w.length)); // 목록 미리보기·알림 카드·브라우저 알림용(애니메이션 없이 ●●)
 const CZ = {seen: null, anim: new Set(), q: [], busy: false}; // seen: 이 방에서 이미 보여 준 글 id(처음 그릴 때 전부 넣어 애니메이션 없이 가림)
@@ -575,9 +591,10 @@ function decisionHtml(m, g) {
   const optHtml = opts.map(o => {
     const chosen = res.choices ? res.choices.includes(o.key) : res.choice && res.choice === o.key;
     const on = pend && multi && sel.has(o.key);
+    const same = !o.label || o.label.trim() === String(o.key).trim();  // 라벨만 준 선택지: 한 번만 표시
     const act = !pend ? 'disabled' : multi ? `data-act="toggleOpt" data-id="${esc(m.id)}" data-c="${esc(o.key)}" aria-pressed="${on}"` : `data-act="choose" data-id="${esc(m.id)}" data-c="${esc(o.key)}"`;
     return `<button class="opt ${o.recommended ? 'rec' : ''} ${on ? 'on' : ''}" ${act} style="${chosen ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">
-      ${multi && pend ? `<span class="cb">${on ? icon('check') : ''}</span>` : ''}<span class="ok">${chosen ? icon('check') : esc(o.key)}</span><span><span>${esc(o.label)}</span>${o.recommended ? '<span class="rb">권장</span>' : ''}${o.why ? `<span class="why">${esc(o.why)}</span>` : ''}</span></button>`;
+      ${multi && pend ? `<span class="cb">${on ? icon('check') : ''}</span>` : ''}${same ? (chosen ? `<span class="ok">${icon('check')}</span>` : '') : `<span class="ok">${chosen ? icon('check') : esc(o.key)}</span>`}<span class="ob">${same ? `<span class="okt">${esc(o.key)}</span>` : `<span>${esc(o.label)}</span>`}${o.recommended ? '<span class="rb">권장</span>' : ''}${o.why ? `<span class="why">${esc(o.why)}</span>` : ''}</span></button>`;
   }).join('');
   const actions = pend ? `<div class="dact"><input type="text" placeholder="메모(선택) — 반려 사유 등" data-note="${esc(m.id)}">
      ${multi ? `<button class="btn acc" data-act="submitMulti" data-id="${esc(m.id)}" ${sel.size ? '' : 'disabled'}>${icon('check')}제출</button>` : opts.length ? '' : `<button class="btn acc" data-act="approve" data-id="${esc(m.id)}">${icon('check')}승인</button>`}
@@ -685,6 +702,8 @@ async function send() {
   if (!S.active || sending) return;
   const key = S.active, inp = $('chatInput'), text = inp.value.trim();
   if (!text && !S.pending.length && !S.files.length) return;
+  const todo = text.match(/^\/todo(?:\s+([\s\S]*))?$/); // /todo 내용 → 방 글로 보내지 않고 오늘 TODO md 에 한 줄
+  if (todo) return addTodo(key, (todo[1] || '').trim());
   sending = true;
   try {
     await api(`/api/rooms/${enc(key)}/messages`, {text, replyTo: S.replyTo ? S.replyTo.id : '', images: S.pending.map(p => ({name: p.name, data: p.data})),
@@ -696,17 +715,49 @@ async function send() {
   sending = false;
 }
 
+async function addTodo(key, text) {
+  if (!text) return toast('「/todo 내용」처럼 내용을 함께 적어 주세요.');
+  sending = true;
+  try {
+    const r = await api('/api/todo', {text, room: key}); // 티켓 방이면 서버가 「[키] 」를 앞에 붙임
+    if (S.active === key) { $('chatInput').value = ''; slashClose(); saveDraft(key); }
+    toast(`오늘 TODO(${r.date})에 추가했습니다.`);
+    loadDocs();
+  } catch (e) { toast('TODO 추가 실패: ' + e.message); }
+  sending = false;
+}
+
 // ---------- MD 뷰어 ----------
 async function loadDocs(forcePath) {
   if (!S.active) { S.docs = []; return renderDocs(); }
   let j; try { j = await api(`/api/rooms/${enc(S.active)}/docs`); } catch (e) { return; }
   const cur = S.docs[S.docIdx] && S.docs[S.docIdx].path;
   if (forcePath) S.extra = forcePath;
-  S.docs = j.docs;
-  if (S.extra && !S.docs.some(d => d.path === S.extra)) S.docs.unshift({path: S.extra, name: S.extra.split('/').pop(), mtime: 0});
+  S.docsRaw = j.docs.slice();
+  if (S.extra && !S.docsRaw.some(d => d.path === S.extra)) S.docsRaw.unshift({path: S.extra, name: S.extra.split('/').pop(), mtime: 0});
+  S.docs = orderDocs(S.docsRaw);
   const want = forcePath || cur;
   const i = want ? S.docs.findIndex(d => d.path === want) : -1;
   S.docIdx = i >= 0 ? i : 0;
+  renderDocs();
+}
+// 문서 고정(방마다 localStorage). 고정 문서는 목록 맨 왼쪽(오늘 TODO 다음, 고정한 순서) + 가로 스크롤해도 왼쪽에 붙어 있음
+const DPKEY = 'agenttalk.mdPinsByRoom';
+let docPins = {};
+try { docPins = JSON.parse(localStorage.getItem(DPKEY) || '{}') || {}; } catch (e) { /* 저장값 깨짐: 기본값 */ }
+const roomPins = () => docPins[S.active] || [];
+function orderDocs(raw) { // 서버 고정(오늘 TODO) → 사용자 고정(고정한 순서) → 나머지(원래 순서)
+  const pins = roomPins(), by = new Map(raw.map(d => [d.path, d]));
+  const up = pins.filter(p => by.has(p)).map(p => Object.assign({}, by.get(p), {upin: true}));
+  return [...raw.filter(d => d.pin), ...up, ...raw.filter(d => !d.pin && !pins.includes(d.path))];
+}
+function toggleDocPin(path) {
+  const cur = S.docs[S.docIdx] && S.docs[S.docIdx].path, pins = roomPins();
+  docPins[S.active] = pins.includes(path) ? pins.filter(p => p !== path) : [...pins, path];
+  if (!docPins[S.active].length) delete docPins[S.active];
+  try { localStorage.setItem(DPKEY, JSON.stringify(docPins)); } catch (e) { /* 무시 */ }
+  S.docs = orderDocs(S.docsRaw || S.docs);
+  S.docIdx = Math.max(0, S.docs.findIndex(d => d.path === cur));
   renderDocs();
 }
 function renderDocs() {
@@ -715,12 +766,20 @@ function renderDocs() {
     tabs.innerHTML = ''; $('mdMeta').textContent = '문서 없음'; S.docText = ''; S.docSig = ''; body.classList.remove('hview');
     body.innerHTML = `<div class="empty">이 Task에서 생성된 .md 파일이 아직 없습니다.</div>`; return;
   }
-  tabs.innerHTML = S.docs.map((d, i) => `<button class="${i === S.docIdx ? 'on' : ''}" data-act="docTab" data-i="${i}" title="${esc(d.path)}">${esc(d.name)}</button>`).join('');
+  const tab = (d, i) => `<button class="${i === S.docIdx ? 'on' : ''}${d.pin ? ' pin' : ''}${d.upin ? ' upin' : ''}" data-act="docTab" data-i="${i}" title="${esc(d.path)}${d.pin ? ' · 고정' : ''}">${d.pin ? icon('pin') : `<span class="dpin" data-act="docPin" data-path="${esc(d.path)}" title="${d.upin ? '고정 해제' : '맨 왼쪽에 고정'}">${icon('pin')}</span>`}<span class="dn">${esc(d.name)}</span></button>`;
+  const np = S.docs.filter(d => d.pin || d.upin).length;
+  tabs.innerHTML = (np ? `<div class="pins">${S.docs.slice(0, np).map(tab).join('')}</div>` : '') + S.docs.slice(np).map((d, i) => tab(d, i + np)).join('');
   const d = S.docs[S.docIdx];
-  const sig = d.path + ':' + d.mtime;
+  const sig = d.path + ':' + d.mtime + (d.missing ? ':none' : '');
   $('mdMeta').textContent = d.path + (d.mtime ? ' · ' + hm(new Date(d.mtime * 1000).toISOString()) + ' 수정' : '');
   if (sig === S.docSig) return;
   S.docSig = sig;
+  if (d.missing) { // 오늘 TODO 파일이 아직 없음
+    S.docText = ''; body.classList.remove('hview');
+    body.innerHTML = `<div class="empty">오늘 TODO가 아직 없습니다.<br>입력창에 <b>/todo 내용</b>을 보내면 여기에 추가됩니다.</div>`;
+    if (S.mq.open) mdFind(false);
+    return;
+  }
   const fileUrl = '/file/' + d.path.split('/').map(encodeURIComponent).join('/');
   body.classList.toggle('hview', isHtml(d.path));
   if (isHtml(d.path)) { // 웹뷰: allow-scripts 만(같은 출처 아님 → AgentTalk 쿠키·API 못 씀). 복사용 원문은 따로 받음
@@ -742,9 +801,57 @@ function renderDocs() {
       if (el.tagName === 'A' && (p.endsWith('.md') || (isHtml(p) && p.startsWith(S.cfg.roomsRel)))) { el.href = '#'; el.dataset.act = 'openDoc'; el.dataset.path = decodeURIComponent(p); }
       else el.setAttribute(attr, '/file/' + p);
     });
+    setupTasks(body, t, d);
     body.scrollTop = 0;
     if (S.mq.open) mdFind(false);
   }).catch(() => { body.innerHTML = `<div class="empty">문서를 열 수 없습니다: ${esc(d.path)}</div>`; });
+}
+// MD 체크박스: 누르면 md 의 [ ]↔[x] 저장(/api/doc/toggle). 줄 찾기는 server.py task_lines 와 같은 규칙(코드 블록 안 제외)
+const TASK_RE = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s|$))/, FENCE_RE = /^(?:\s*>)*\s{0,3}(```|~~~)/;
+function taskLines(lines) {
+  const out = []; let fence = null;
+  lines.forEach((ln, i) => {
+    const f = ln.match(FENCE_RE);
+    if (f) { fence = fence === f[1] ? null : (fence || f[1]); return; }
+    if (!fence && TASK_RE.test(ln)) out.push(i);
+  });
+  return out;
+}
+function markTask(li, on) { // 체크된 li 자신의 글만 취소선(중첩 목록 앞까지 .tk 로 감쌈)
+  let tk = li.querySelector(':scope > .tk');
+  if (!tk) {
+    tk = document.createElement('div'); tk.className = 'tk';
+    const own = []; for (const n of li.childNodes) { if (n.nodeName === 'UL' || n.nodeName === 'OL') break; own.push(n); }
+    li.insertBefore(tk, own[0] || null); tk.append(...own);
+  }
+  li.classList.toggle('done', on);
+}
+function setupTasks(body, text, d) {
+  const boxes = [...body.querySelectorAll('li input[type=checkbox]')];
+  boxes.forEach(b => { const li = b.closest('li'); if (li) markTask(li, b.checked); });
+  const lines = text.split('\n').map(l => l.replace(/\r$/, '')), tl = taskLines(lines);
+  if (boxes.length !== tl.length) return; // 줄과 맞출 수 없으면 읽기 전용(disabled 그대로)
+  boxes.forEach((b, i) => {
+    b.disabled = false;
+    b.addEventListener('change', async () => {
+      const on = b.checked, li = b.closest('li');
+      b.disabled = true;
+      try {
+        const r = await api('/api/doc/toggle', {path: d.path, idx: i, checked: on, line: lines[tl[i]]});
+        lines[tl[i]] = r.line; S.docText = lines.join('\n');
+        if (li) markTask(li, on);
+        if (d.mtime) { // 목록 새로고침 때 다시 그려 스크롤이 맨 위로 가지 않게
+          d.mtime = r.mtime; const raw = (S.docsRaw || []).find(x => x.path === d.path); if (raw) raw.mtime = r.mtime;
+          if (S.docSig.startsWith(d.path + ':')) S.docSig = d.path + ':' + r.mtime;
+        }
+        b.disabled = false;
+      } catch (e) {
+        b.checked = !on; b.disabled = false;
+        if (e.message === 'conflict') { toast('문서가 바뀌어 다시 불러옵니다.'); S.docSig = ''; renderDocs(); }
+        else toast('체크 저장 실패: ' + e.message);
+      }
+    });
+  });
 }
 // MD 뷰어 문서 검색: 방 대화 검색과 같은 모양. 본문 글자 조각을 <mark class="hl"> 로 감싸고 Enter=다음, Shift+Enter=이전
 function mdUnmark() {
@@ -783,7 +890,7 @@ function mdStep(d) {
   S.mq.idx = (S.mq.idx + d + n) % n; mdShowHit(true);
 }
 function openMdSearch() {
-  if (!state.md.open) { state.md.open = true; syncPanels(); }
+  if (!state.md.open) { state.md.open = true; syncPanels(); saveMdOpen(); }
   S.mq.open = true; $('mdSearchBar').classList.remove('hidden');
   const i = $('mdSearch'); i.focus(); i.select();
 }
@@ -793,8 +900,15 @@ function closeMdSearch() {
   $('mdSearch').value = ''; $('mdCount').textContent = ''; $('mdSearchBar').classList.add('hidden');
   mdUnmark();
 }
+// master 방에서 MD 뷰어를 열면 고정된 오늘 TODO 탭을 보여 준다(다른 방은 그대로)
+function showPinnedTodo() {
+  if (S.active !== '_master') return;
+  const i = S.docs.findIndex(d => d.pin);
+  if (i >= 0) { S.docIdx = i; renderDocs(); }
+  loadDocs(); // 열자마자 최신 내용
+}
 function openDoc(path) {
-  if (!state.md.open) { state.md.open = true; syncPanels(); }
+  if (!state.md.open) { state.md.open = true; syncPanels(); saveMdOpen(); }
   const i = S.docs.findIndex(d => d.path === path);
   if (i >= 0) { S.docIdx = i; renderDocs(); } else loadDocs(path);
 }
@@ -802,14 +916,22 @@ function openDoc(path) {
 // ---------- 방 추가·나가기 ----------
 async function openAdd() {
   $('newKey').value = ''; $('newTitle').value = '';
-  $('addModal').classList.remove('hidden');
-  setTimeout(() => $('newKey').focus(), 50);
+  const m = $('addModal'), t = tmuxMode();  // Orca 없이: 쉬운 말, 생략 가능한 칸(키·레포)은 숨김
+  m.querySelector('.mhead h3').textContent = t ? '새 일 추가' : '새 Task 추가 및 에이전트 방 개설';
+  m.querySelector('.mhead .sub').textContent = t ? '일 이름을 적으면 방이 열리고 담당 에이전트가 바로 일을 시작합니다.' : '등록 즉시 전용 티켓 에이전트 방과 task-plan.md가 생성됩니다.';
+  $('newTitle').previousElementSibling.innerHTML = (t ? '일 이름' : '작업 제목') + ' <span class="acc-t">*</span>';
+  $('newTitle').placeholder = t ? '예: 가족 여행 일정 짜기' : '예: 로그인 화면 문구 수정';
+  $('newKey').closest('.fld').classList.toggle('hidden', t);
+  $('newRepos').closest('.fld').classList.toggle('hidden', t);
+  m.querySelector('[data-act=confirmAdd]').lastChild.textContent = t ? ' 만들고 들어가기' : ' Task 생성 및 입장';
+  m.classList.remove('hidden');
+  setTimeout(() => $(t ? 'newTitle' : 'newKey').focus(), 50);
   if (!S.repos) { try { S.repos = (await api('/api/repos')).repos; } catch (e) { S.repos = []; } }
   $('newRepos').innerHTML = S.repos.map(r => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`).join('');
 }
 async function confirmAdd() {
   const key = $('newKey').value.trim().toUpperCase(), title = $('newTitle').value.trim();
-  if (!title) { toast('작업 제목을 입력해 주세요.'); return $('newTitle').focus(); }
+  if (!title) { toast(tmuxMode() ? '일 이름을 입력해 주세요.' : '작업 제목을 입력해 주세요.'); return $('newTitle').focus(); }
   if (key && !/^[A-Z][A-Z0-9]+-\d+$/.test(key)) return toast('티켓 키 형식이 아닙니다(예: PROJ-123).');
   const repos = [...document.querySelectorAll('#newRepos input:checked')].map(e => e.value);
   try {
@@ -817,12 +939,13 @@ async function confirmAdd() {
     $('addModal').classList.add('hidden');
     await loadRooms();
     if (j.redirect) { await selectRoom(j.redirect); toast('티켓이 없어 master 방에서 먼저 논의합니다.'); }
-    else { await selectRoom(j.key); toast(j.existed ? `[${j.key}] 이미 있는 방으로 이동했습니다.` : `[${j.key}] 방을 열었습니다. 에이전트 생성 요청을 master 방에 올렸습니다.`); }
-  } catch (e) { toast('추가 실패: ' + e.message); }
+    else { await selectRoom(j.key); toast(j.existed ? `[${j.key}] 이미 있는 방으로 이동했습니다.` : j.launched ? `[${j.key}] 방을 열고 담당 에이전트를 띄우는 중입니다(10~20초).` : `[${j.key}] 방을 열었습니다. 에이전트 생성 요청을 master 방에 올렸습니다.`); }
+  } catch (e) { toast(e.message === 'tmux_missing' ? e.detail : '추가 실패: ' + e.message); }
 }
 function openLeave() {
   if (!S.room || S.room.fixed) return;
   $('leaveTitle').textContent = `[${S.room.key}] ${S.room.title}`;
+  if (tmuxMode()) $('leaveModal').querySelectorAll('.lv > div')[1].lastElementChild.innerHTML = '에이전트 작업 폴더는 <b>남겨 둠</b> — 만든 파일은 그대로';
   $('leaveModal').classList.remove('hidden');
 }
 async function confirmLeave() {
@@ -839,11 +962,16 @@ async function confirmLeave() {
 const state = {
   rooms: {open: true, width: 310, min: 220, max: 560, el: 'roomsPanel'},
   chat: {open: true, width: null, min: 300, max: 1400, el: 'chatPanel'},
-  md: {open: true, width: 360, min: 240, max: 640, el: 'mdPanel'},
+  md: {open: true, width: 360, min: 240, max: Infinity, el: 'mdPanel'}, // 최대 폭 고정 없음(끌 때 창 폭까지만)
 };
 // 채팅 목록·MD 뷰어 폭(채팅방은 남는 폭)을 localStorage 에 저장해 새로고침해도 유지
 const WKEY = 'agenttalk.panelWidths';
 try { const w = JSON.parse(localStorage.getItem(WKEY) || '{}'); for (const k of ['rooms', 'md']) if (+w[k]) state[k].width = Math.max(state[k].min, Math.min(state[k].max, +w[k])); } catch (e) { /* 저장값 깨짐: 기본값 */ }
+// MD 칸 열림·닫힘은 방(key)마다 저장. 저장값이 없는 방은 mdDefault(열림, 태블릿 폭은 닫힘)
+const MKEY = 'agenttalk.mdOpenByRoom';
+let mdByRoom = {}, mdDefault = true;
+try { mdByRoom = JSON.parse(localStorage.getItem(MKEY) || '{}') || {}; } catch (e) { /* 저장값 깨짐: 기본값 */ }
+const saveMdOpen = () => { if (!S.active) return; mdByRoom[S.active] = state.md.open; try { localStorage.setItem(MKEY, JSON.stringify(mdByRoom)); } catch (e) { /* 무시 */ } };
 const saveWidths = () => { try { localStorage.setItem(WKEY, JSON.stringify({rooms: state.rooms.width, md: state.md.width})); } catch (e) { /* 무시 */ } };
 // 창이 좁아 저장 폭이 화면을 넘으면 보여 줄 폭만 줄인다(저장값은 그대로 → 창을 다시 키우면 복원). MD 뷰어부터 최소 폭까지 줄임
 function fitWidths() {
@@ -859,6 +987,7 @@ function togglePanel(k) {
   const t = state[k];
   if (t.open && Object.values(state).filter(p => p.open).length <= 1) return toast('최소 1개의 작업 창은 열려 있어야 합니다.');
   t.open = !t.open; syncPanels();
+  if (k === 'md') saveMdOpen();
 }
 function syncPanels() {
   const fit = fitWidths();
@@ -887,7 +1016,9 @@ function initResizers() {
     const k = Object.keys(state).find(x => state[x].el === rz.dataset.target), c = state[k];
     const x0 = e.clientX, w0 = el.getBoundingClientRect().width;
     rz.classList.add('resizing'); document.body.classList.add('is-resizing');
-    const mv = ev => { const d = ev.clientX - x0; c.width = Math.max(c.min, Math.min(c.max, edge === 'right' ? w0 + d : w0 - d)); el.style.width = c.width + 'px'; };
+    // MD 뷰어는 상한 대신 그 순간 창 폭에서 방 목록·채팅 최소 폭을 뺀 만큼까지만(fitWidths 와 같은 계산)
+    const lim = k === 'md' ? Math.max(c.min, window.innerWidth - (state.rooms.open ? $('roomsPanel').getBoundingClientRect().width : 0) - (state.chat.open ? state.chat.min : 0) - 10) : c.max;
+    const mv = ev => { const d = ev.clientX - x0; c.width = Math.max(c.min, Math.min(c.max, lim, edge === 'right' ? w0 + d : w0 - d)); el.style.width = c.width + 'px'; };
     const up = () => { rz.classList.remove('resizing'); document.body.classList.remove('is-resizing'); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); saveWidths(); };
     document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
   }));
@@ -1006,11 +1137,12 @@ function renderNotifs() {
 // ---------- 스킬 선택: 고르면 입력창 맨 앞에 「/스킬이름 」(보내기는 사용자가) ----------
 const SKKEY = 'agenttalk.skillRecent';
 const skRecent = () => { try { return JSON.parse(localStorage.getItem(SKKEY) || '[]'); } catch (e) { return []; } };
-function skFiltered() {
-  const q = $('skillQ').value.trim().toLowerCase(), rec = skRecent();
+function skFiltered(q = $('skillQ').value.trim().toLowerCase()) {
+  const rec = skRecent();
   const rank = n => { const i = rec.indexOf(n); return i < 0 ? 1e9 : i; };
+  const pre = n => !q ? 0 : n.toLowerCase() === q ? 0 : n.toLowerCase().startsWith(q) ? 1 : 2; // 이름이 검색어와 같거나 검색어로 시작하면 위로(/to → /todo)
   return (S.skills || []).filter(x => !q || (x.name + ' ' + x.desc).toLowerCase().includes(q))
-    .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+    .sort((a, b) => pre(a.name) - pre(b.name) || rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
 }
 function renderSkills() {
   const box = $('skillList');
@@ -1026,6 +1158,52 @@ async function openSkills() {
     try { S.skills = (await api('/api/skills')).skills || []; } catch (e) { S.skills = null; $('skillList').innerHTML = `<div class="empty">목록을 못 불러왔습니다: ${esc(e.message)}</div>`; return; }
     renderSkills();
   }
+}
+// ---------- 입력창 「/」 자동완성: 줄 맨 앞·공백 뒤 「/글자」 → 입력창 위 팝업, 고르면 스킬 버튼과 같은 결과 ----------
+const SL = { open: false, start: -1, q: '', idx: 0, off: -1, loading: false }; // off = Esc로 닫은 「/」 위치(같은 토큰엔 다시 안 뜸)
+function slashCheck() {
+  const inp = $('chatInput'), pos = inp.selectionStart;
+  const m = inp.selectionEnd === pos && inp.value.slice(0, pos).match(/(^|\s)\/([^\s/]*)$/);
+  if (!m) { SL.off = -1; return slashClose(); }
+  const start = pos - m[2].length - 1;
+  if (start === SL.off) return slashClose();
+  if (!SL.open || SL.start !== start || SL.q !== m[2]) SL.idx = 0;
+  Object.assign(SL, { open: true, start, q: m[2] });
+  renderSlash();
+  if (!S.skills && !SL.loading) {
+    SL.loading = true;
+    api('/api/skills').then(r => { S.skills = r.skills || []; }, () => {}).finally(() => { SL.loading = false; if (SL.open) renderSlash(); });
+  }
+}
+function slashList() { return S.skills ? skFiltered(SL.q.toLowerCase()) : []; }
+function renderSlash() {
+  const box = $('slashPop'); box.classList.remove('hidden');
+  if (!S.skills) { box.innerHTML = `<div class="empty">${SL.loading ? '불러오는 중…' : '목록을 못 불러왔습니다.'}</div>`; return; }
+  const list = slashList(), rec = skRecent();
+  if (SL.idx >= list.length) SL.idx = Math.max(0, list.length - 1);
+  box.innerHTML = list.length ? list.map((x, i) => `<button class="sk ${i === SL.idx ? 'on' : ''}" data-act="slashPick" data-n="${esc(x.name)}" title="${esc(x.desc)}"><b>/${esc(x.name)}</b><span class="src">${rec.includes(x.name) ? '최근 · ' : ''}${esc(x.src)}</span><p>${esc(x.desc)}</p></button>`).join('')
+    : '<div class="empty">맞는 스킬 없음</div>';
+  box.querySelector('.sk.on')?.scrollIntoView({ block: 'nearest' });
+}
+function slashClose() { SL.open = false; $('slashPop').classList.add('hidden'); }
+function slashPick(name) {
+  const inp = $('chatInput'), end = SL.start + 1 + SL.q.length;
+  inp.value = inp.value.slice(0, SL.start) + inp.value.slice(end).replace(/^ /, ''); // 친 「/글자」를 지우고
+  slashClose(); SL.off = -1;
+  pickSkill(name); // 스킬 버튼으로 고를 때와 같은 결과(맨 앞 「/스킬이름 」)
+}
+function slashKey(e) { // 팝업이 열려 있으면 처리하고 true
+  if (!SL.open) return false;
+  const list = slashList();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (list.length) { SL.idx = (SL.idx + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; renderSlash(); } return true;
+  }
+  if (e.key === 'Enter' || e.key === 'Tab') {
+    if (e.isComposing) return true; // 한글 조합 중 Enter 는 무시
+    e.preventDefault(); if (list[SL.idx]) slashPick(list[SL.idx].name); return true;
+  }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); SL.off = SL.start; slashClose(); return true; }
+  return false;
 }
 const closeSkills = () => $('skillModal').classList.add('hidden');
 function pickSkill(name) {
@@ -1052,7 +1230,7 @@ document.addEventListener('click', e => {
   const a = el.dataset.act;
   if (el.tagName === 'A' && a === 'openDoc') e.preventDefault();
   ({
-    toggle: () => togglePanel(el.dataset.p),
+    toggle: () => { const opening = el.dataset.p === 'md' && !state.md.open; togglePanel(el.dataset.p); if (opening && state.md.open) showPinnedTodo(); },
     filter: () => { S.filter = el.dataset.f; document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b === el)); renderList(); },
     select: () => { setMv('chat'); selectRoom(el.dataset.k); },
     notifOn: () => notifOn(),
@@ -1074,13 +1252,14 @@ document.addEventListener('click', e => {
     reject: () => resolve(el.dataset.id, 'REJECTED'),
     openDoc: () => { setMv('md'); openDoc(el.dataset.path); },
     docTab: () => { S.docIdx = +el.dataset.i; renderDocs(); },
+    docPin: () => toggleDocPin(el.dataset.path),
     copyMd: () => S.docText ? navigator.clipboard.writeText(S.docText).then(() => toast('문서 원문을 복사했습니다.'), () => toast('복사하지 못했습니다.')) : toast('복사할 문서가 없습니다.'),
     rmImg: () => { S.pending.splice(+el.dataset.i, 1); renderImgs(); saveDraft(); },
     rmFile: () => { S.files.splice(+el.dataset.i, 1); renderImgs(); saveDraft(); },
     openSearch, closeSearch: () => closeSearch(true), sPrev: () => stepHit(-1), sNext: () => stepHit(1),
     closeMdSearch, mPrev: () => mdStep(-1), mNext: () => mdStep(1),
     latestShot, send,
-    openSkills, closeSkills, pickSkill: () => pickSkill(el.dataset.n),
+    openSkills, closeSkills, pickSkill: () => pickSkill(el.dataset.n), slashPick: () => slashPick(el.dataset.n),
     closeSkillsBg: () => { if (e.target === el) closeSkills(); },
     showAll: () => { S.showAll = true; renderChat(false); },
     zoom: () => { const z = document.createElement('div'); z.id = 'zoom'; z.innerHTML = `<img src="${esc(el.src)}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); },
@@ -1091,9 +1270,9 @@ document.addEventListener('click', e => {
     jiraMenu, jiraSet: () => jiraSet(el.dataset.to), jiraClose: () => { S.jira.open = false; setTimeout(() => renderChat(false)); },
     stopTyping: () => { S.stopId = el.dataset.id; $('stopModal').classList.remove('hidden'); },
     closeStop: () => $('stopModal').classList.add('hidden'), confirmStop,
-    rewatch: async () => { try { await api('/api/master/rewatch', {}); toast(`${S.cfg.master} 터미널에 감시 켜기를 보냈습니다.`); }
-      catch (e) { toast({already_on: '이미 켜져 있습니다.', too_soon: '1분 안에 이미 보냈습니다.', no_master_terminal: `${S.cfg.master} 터미널을 찾지 못했습니다.`}[e.message] || '실패: ' + e.message); } },
-    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast('master 방에 에이전트 생성 요청을 올렸습니다.'); } catch (e) { toast('실패: ' + e.message); } },
+    rewatch: async () => { try { await api('/api/master/rewatch', {}); toast(tmuxMode() ? `${S.cfg.master}에게 감시 켜기를 보냈습니다(꺼져 있었으면 새로 띄움).` : `${S.cfg.master} 터미널에 감시 켜기를 보냈습니다.`); }
+      catch (e) { toast({already_on: '이미 켜져 있습니다.', too_soon: '1분 안에 이미 보냈습니다.', no_master_terminal: `${S.cfg.master} 터미널을 찾지 못했습니다.`}[e.message] || errText(e)); } },
+    launch: async () => { try { await api(`/api/rooms/${enc(S.active)}/launch`, {}); toast(tmuxMode() ? '담당 에이전트를 띄우는 중입니다(10~20초).' : 'master 방에 에이전트 생성 요청을 올렸습니다.'); S.msgsSig = ''; loadMsgs(false); } catch (e) { toast({already_running: '이미 에이전트가 떠 있습니다.', already_launching: '이미 띄우는 중입니다. 1분쯤 기다려 주세요.'}[e.message] || errText(e)); } },
   })[a]?.();
 });
 window.addEventListener('keydown', e => { // 중단 확인 창: Enter=중단(capture라 입력창 Enter 전송보다 먼저)
@@ -1159,7 +1338,12 @@ $('msgSearch').addEventListener('keydown', e => {
   if (e.target.value.trim() !== S.sq.q) { clearTimeout(sqTimer); S.sq.q = e.target.value.trim(); findHits(false); return S.sq.hits.length ? showHit() : renderChat(false); }
   stepHit(e.shiftKey ? 1 : -1);
 });
-$('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$('chatInput').addEventListener('keydown', e => { if (slashKey(e)) return; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$('chatInput').addEventListener('input', slashCheck);
+$('chatInput').addEventListener('click', slashCheck);
+$('chatInput').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('chatInput')) slashClose(); }, 150));
+$('slashPop').addEventListener('mousedown', e => e.preventDefault()); // 목록을 눌러도 입력창 포커스 유지
+document.addEventListener('pointerdown', e => { if (SL.open && !e.target.closest?.('#slashPop, #chatInput')) slashClose(); }, true);
 $('newTitle').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) confirmAdd(); });
 $('search').addEventListener('input', e => { S.q = e.target.value; renderList(); });
 $('fileInput').addEventListener('change', e => { [...e.target.files].forEach(f => addFile(f)); e.target.value = ''; });
@@ -1191,16 +1375,16 @@ cp.addEventListener('drop', e => {
 
 // 폰(좁은 화면): 한 칸씩 보기. 칸을 옮길 때 history 에 쌓아 안드로이드 뒤로 버튼으로 돌아가게
 const isMob = () => matchMedia('(max-width:768px)').matches;
-function setMv(v) { if (!isMob() || document.body.dataset.mv === v) return; document.body.dataset.mv = v; history.pushState({mv: v}, ''); }
+function setMv(v) { if (!isMob() || document.body.dataset.mv === v) return; document.body.dataset.mv = v; history.pushState({mv: v}, ''); if (v === 'md') showPinnedTodo(); }
 function mvBack(to) { if (history.state && history.state.mv) history.back(); else document.body.dataset.mv = to; }
 window.addEventListener('popstate', e => { document.body.dataset.mv = (e.state && e.state.mv) || 'list'; });
 if (/[?&]t=/.test(location.search)) history.replaceState(null, '', location.pathname); // 토큰은 쿠키로 받았으니 주소창·기록에서 지움
 
-if (!isMob() && innerWidth < 1100) state.md.open = false; // 태블릿 폭: 처음엔 목록+채팅 두 칸(문서는 오른쪽 도크·문서 링크로 열림)
+if (!isMob() && innerWidth < 1100) state.md.open = mdDefault = false; // 태블릿 폭: 처음엔 목록+채팅 두 칸(문서는 오른쪽 도크·문서 링크로 열림)
 initResizers(); syncPanels(); renderChat(false); renderDocs(); renderNotifBtn();
 { const k = (location.hash.match(/^#room=(.+)$/) || [])[1]; if (k) { history.replaceState(null, '', location.pathname); setMv('chat'); selectRoom(decodeURIComponent(k)); } } // 알림을 눌러 새 창으로 열림
 window.addEventListener('resize', syncPanels);
-api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); loadRooms(); }).catch(() => {});
+api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); loadRooms(); if (S.room) renderChat(false); }).catch(() => {}); // 설정(mode 등)보다 방이 먼저 열렸으면 머리줄 다시 그림
 loadRooms();
 setInterval(() => { loadRooms(); loadMsgs(false); }, 3000);
 setInterval(() => { if (S.active) loadDocs(); }, 10000);

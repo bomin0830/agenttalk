@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""AgentTalk 로컬 서버 (LLM 없음. 0.0.0.0 바인드지만 loopback·Tailscale 만 허용, Tailscale 은 토큰 필요). 원본은 docs/rooms/<키>/messages.jsonl.
-설정: config.json(README.md 참고). 환경변수: AGENTTALK_PORT(config port 보다 우선), AGENTTALK_ROOMS(시험용 방 폴더), AGENTTALK_CONFIG(설정 파일 경로)
+"""AgentTalk 로컬 서버 (LLM 없음. 0.0.0.0 바인드지만 loopback·Tailscale 만 허용, Tailscale·터널은 토큰 필요). 원본은 docs/rooms/<키>/messages.jsonl.
+설정: config.json(README.md 참고). 환경변수: AGENTTALK_PORT(config port 보다 우선), AGENTTALK_ROOMS(시험용 방 폴더), AGENTTALK_CONFIG(설정 파일 경로), AGENTTALK_TODO_DIR(시험용 TODO 폴더)
 """
 import base64, glob, hmac, ipaddress, json, mimetypes, os, re, secrets, subprocess, sys, threading, time, urllib.parse
 from datetime import datetime
@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store, at
+import config, store, at, tmux_agent, welcome
 
 PORT = int(os.environ.get("AGENTTALK_PORT") or config.get("port", 4900))
 TLS_PORT = int(os.environ.get("AGENTTALK_TLS_PORT", str(PORT + 1)))  # https(브라우저 알림용). 같은 핸들러·같은 _gate
@@ -20,6 +20,21 @@ TLS_CERT, TLS_KEY = os.path.join(HERE, "state", "tls", "cert.pem"), os.path.join
 CA_PEM = os.path.join(HERE, "state", "ca", "rootCA.pem")
 # 폰 접속: loopback 은 바로 통과, remote_network 대역(예: Tailscale 100.64.0.0/10, 기본 꺼짐)은 토큰 쿠키 필요, 그 밖(같은 Wi-Fi 등)은 403
 TAILNET = ipaddress.ip_network(config.get("remote_network")) if config.get("remote_network") else None
+# 터널(ngrok·cloudflared 등): 터널 프로그램이 이 컴퓨터 안에서 붙으므로 loopback 으로 보인다. 아래 헤더가 하나라도 있으면 터널로 보고 토큰을 요구한다
+PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-server", "forwarded",
+                 "x-real-ip", "true-client-ip", "x-original-host", "via", "cdn-loop")
+PROXY_PREFIXES = ("cf-", "ngrok-", "x-ngrok", "tailscale-")
+# tunnel_hosts: 허용할 터널 호스트 이름 접미사(예 ".ngrok-free.app", ".ngrok-free.dev"). 기본 [](꺼짐) → 터널 주소 Host 는 403. 이름 칸 둘 이상인 접미사만 받는다(".app" 같은 건 무시)
+TUNNEL_SUFFIXES = [s for s in ("." + str(s).strip().lower().lstrip(".") for s in config.get("tunnel_hosts", []))
+                   if re.fullmatch(r"(\.[a-z0-9-]+){2,}", s)]
+_HOST_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")  # 소문자·숫자·-·점만(포트·@·대문자·끝 점·빈 이름 칸이면 불일치)
+
+
+def tunnel_host(host):
+    """Host(또는 Origin 의 netloc)가 설정한 터널 접미사로 끝나는 호스트 이름이면 True. 포트·사용자정보·대문자 섞임은 거부."""
+    return bool(TUNNEL_SUFFIXES) and bool(_HOST_RE.fullmatch(host or "")) and any(host.endswith(s) for s in TUNNEL_SUFFIXES)
+
+
 TOKEN_FILE = os.path.join(HERE, "state", "phone-token")
 COOKIE = "at_t"
 FILE_ROOTS = [config.abspath(d) for d in config.get("doc_dirs", ["docs"])] + [os.path.realpath(store.ROOMS)]  # 화면에서 열 수 있는 문서 폴더
@@ -39,6 +54,8 @@ STATIC = {"/": "static/index.html", "/app.js": "static/app.js", "/app.css": "sta
 PUBLIC = {"/favicon.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/ca.pem"}  # 토큰 없이 받는 것(ca.pem 은 공개 루트 인증서)
 CHATLOG_DIRS = {k: config.abspath(v) for k, v in config.get("chatlog_dirs", {}).items()}  # 선택: 방별 지난 대화 md 폴더
 SHOT_DIR = config.path("capture_dir")  # [최근 캡처 첨부]가 읽는 폴더(비우면 꺼짐)
+TODO_DIR = os.environ.get("AGENTTALK_TODO_DIR") or config.path("todo_dir", "docs/todo")  # 입력창 /todo 로 쌓는 날짜별 TODO md. master 방 MD 뷰어 맨 앞에 고정
+FILE_ROOTS.append(os.path.realpath(TODO_DIR))  # 다른 폴더로 바꿔도 화면에서 열리게
 MAX_BODY = 200 * 1024 * 1024
 MAX_IMG, MAX_IMGS = 10 * 1024 * 1024, 6
 MAX_FILE, MAX_FILES = 20 * 1024 * 1024, 6
@@ -196,6 +213,98 @@ def master_watchers(within=90):
     return out
 
 
+_launch_guard = threading.Lock()
+_launch_locks = {}
+LAUNCH_GRACE = 60  # 초: 띄우기 시작 뒤 이 시간 안에는 다시 띄우지 않고, 화면도 「멈춤」으로 보지 않는다
+
+
+def start_launch(key):
+    """(tmux 설치) 방 에이전트 띄우기를 한 번만 시작한다. 반환: 시작했으면 None, 아니면 409 code."""
+    with _launch_guard:
+        lock = _launch_locks.setdefault(key, threading.Lock())
+    with lock:
+        info = store.room_info(key) or {}
+        a = info.get("agent") or {}
+        if time.time() - float(a.get("launchingAt") or 0) < LAUNCH_GRACE:
+            return "already_launching"
+        if a.get("state") in ("requested", "running") and session_alive(key, info):
+            return "already_running"
+        store.update_room(key, agent={"state": "requested", "launchingAt": time.time()})
+    bg(lambda: at.launch(key), key, "에이전트 만들기")
+    return None
+
+
+# (tmux) 감시가 꺼진 채 사용자 글이 오면 에이전트 창에 한 줄 보내 다시 켜게 한다.
+# 글은 「[AgentTalk 」로 시작한다(hook_chatlog 가 사용자 글로 방에 적지 않는 표시).
+# 터미널 권한 창에서 Esc 를 누르면 진행 중 턴과 함께 백그라운드 watch 도 멈춰, 그대로면 글이 전달되지 않는다.
+NUDGE_STALE = 90      # 초: 감시 갱신이 이보다 오래되면 꺼진 것으로 본다(watch 는 2초마다 갱신)
+NUDGE_AFTER = 30      # 초: 글이 올라오고 이만큼 지나도 안 받아 갔을 때만
+NUDGE_COOLDOWN = 180  # 초: 같은 세션에 다시 보내기까지
+NUDGE_TEXT = ("[AgentTalk 감시 켜기] 새 글이 있어요. 사용자 글 감시(at.py watch … --until-event)가 꺼져 있으면 규칙대로 Bash 백그라운드로 다시 켜고 "
+              "새 글을 처리해 주세요(이미 켜져 있으면 새로 켜지 말 것).")
+_nudged = {}
+_nudge_lock = threading.Lock()
+
+
+def _age(p):
+    try:
+        return time.time() - int(open(p).read().strip())
+    except (OSError, ValueError):
+        return float("inf")
+
+
+def watch_target(key):
+    """그 방 사용자 글을 받는 쪽: (tmux 세션, 감시 심장박동 파일, 커서 파일, 권한 카드가 뜨는 방)."""
+    info = store.room_info(key) or {}
+    if not key.startswith("_") and at.has_agent(key):
+        d = store.room_dir(key)
+        return (info.get("agent") or {}).get("tmux") or tmux_agent.session_name(key), os.path.join(d, ".watch-agent"), os.path.join(d, ".cursor-agent"), key
+    return (tmux_agent.session_name("_master"), os.path.join(store.ROOMS, f".watch-{store.MASTER}-all"),
+            os.path.join(store.room_dir(key), f".cursor-{store.MASTER}-all"), "_master")
+
+
+def perm_pending(room):
+    ms = store.messages(room)
+    by = {m["id"]: m for m in ms}
+    done = {m.get("ref") for m in ms if m["type"] == "RESOLVE" and store.resolves(m, by.get(m.get("ref")))}
+    return any(m.get("permReq") and m["id"] not in done for m in ms)
+
+
+def nudge_watch(key, mid, limit=600, step=5):
+    """사용자 글 mid 를 담당이 받아 갈 때까지 지켜보다, 감시가 꺼져 있고 세션은 살아 있으면 한 번 「감시 다시 켜기」를 보낸다."""
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        time.sleep(step)
+        try:
+            sess, hb, cur_p, perm_room = watch_target(key)
+            try:
+                if open(cur_p).read().strip() >= mid:
+                    return  # 받아 감
+            except OSError:
+                pass
+            if time.time() - t0 < NUDGE_AFTER or _age(hb) < NUDGE_STALE:
+                continue
+            if not tmux_agent.alive(sess):
+                return  # 세션이 없으면 화면의 「멈춤 — 다시 띄우기」에 맡김
+            if perm_pending(perm_room) or not tmux_agent.idle(tmux_agent.screen(sess)):
+                continue  # 빈 입력창에서 쉬고 있을 때만(작업 중·권한 창·선택 창이면 글자가 그 창으로 들어간다)
+            with _nudge_lock:
+                if time.time() - _nudged.get(sess, 0) < NUDGE_COOLDOWN:
+                    return
+                _nudged[sess] = time.time()
+            tmux_agent.send_text(sess, NUDGE_TEXT)
+            return
+        except Exception:
+            return
+
+
+def session_alive(key, info):
+    """(tmux 설치) 그 방 에이전트 tmux 세션이 살아 있나. Orca·고정 방은 None(화면에서 쓰지 않음)."""
+    if config.ORCA_ON or key.startswith("_"):
+        return None
+    return tmux_agent.alive((info.get("agent") or {}).get("tmux") or tmux_agent.session_name(key))
+
+
 def owner(key):
     """그 방 사용자 글에 답할 담당: 티켓 에이전트가 받으면 그 방 키, 고정 방은 config owner, 나머지는 master."""
     info = store.room_info(key) or {}
@@ -245,9 +354,82 @@ def bridge_user(key, m, by):
         os.close(fd)
 
 
+TODO_LOCK = threading.Lock()
+
+
+def todo_path(t=None):
+    return os.path.join(TODO_DIR, (t or store.now()).strftime("%Y-%m-%d") + ".md")
+
+
+def add_todo(text, key=""):
+    """오늘(utc_offset_hours 기준) TODO md 에 「- [ ] 내용 (HH:mm)」 한 줄 덧붙인다. 티켓 방(키가 _ 로 시작하지 않음)이면 「[키] 내용」. 파일이 없으면 제목 줄과 함께 만든다."""
+    text = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(text or ""))).strip()[:500]
+    if not text:
+        raise ValueError("todo_empty")
+    key = str(key or "")
+    if key and not key.startswith("_") and store.KEY_RE.match(key):
+        text = f"[{key}] {text}"
+    t = store.now()
+    p = todo_path(t)
+    with TODO_LOCK:
+        os.makedirs(TODO_DIR, exist_ok=True)
+        head = "" if os.path.isfile(p) and os.path.getsize(p) else f"# TODO {t:%Y-%m-%d}\n\n"
+        if not head:
+            with open(p, "rb") as f:
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    head = "\n"
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(f"{head}- [ ] {text} ({t:%H:%M})\n")
+    return {"path": os.path.relpath(p, store.ROOT), "date": f"{t:%Y-%m-%d}"}
+
+
+TASK_RE = re.compile(r"^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s|$))")
+FENCE_RE = re.compile(r"^(?:\s*>)*\s{0,3}(```|~~~)")
+
+
+def task_lines(lines):
+    """md 안 체크박스 줄 번호(코드 블록 안 제외). 화면(app.js taskLines)과 같은 규칙으로 센다."""
+    out, fence = [], None
+    for i, ln in enumerate(lines):
+        f = FENCE_RE.match(ln)
+        if f:
+            fence = None if fence == f.group(1) else (fence or f.group(1))
+            continue
+        if not fence and TASK_RE.match(ln):
+            out.append(i)
+    return out
+
+
+def toggle_task(rel, idx, checked, line):
+    """MD 뷰어 체크박스: 허용 폴더(FILE_ROOTS) 안 .md 의 idx 번째 체크박스 줄만 [ ]↔[x]. 줄 내용이 화면과 다르면 ValueError(conflict)."""
+    p = os.path.realpath(os.path.join(store.ROOT, str(rel or "")))
+    if not p.endswith(".md") or not any(p.startswith(r + os.sep) for r in FILE_ROOTS) or not os.path.isfile(p):
+        raise LookupError("not_found")
+    if not isinstance(idx, int) or isinstance(idx, bool) or not isinstance(line, str):
+        raise ValueError("bad_request")
+    with TODO_LOCK:
+        with open(p, encoding="utf-8", newline="") as f:
+            lines = f.read().split("\n")
+        tl = task_lines(lines)
+        if idx < 0 or idx >= len(tl) or lines[tl[idx]].rstrip("\r") != line:
+            raise ValueError("conflict")
+        i = tl[idx]
+        lines[i] = TASK_RE.sub(lambda m: m.group(1) + ("x" if checked else " ") + m.group(3), lines[i], count=1)
+        with open(p, "w", encoding="utf-8", newline="") as f:
+            f.write("\n".join(lines))
+    return {"mtime": int(os.stat(p).st_mtime), "line": lines[i].rstrip("\r")}
+
+
 def room_docs(key):
     d = store.room_dir(key)
     seen, out = set(), []
+    if key == "_master":  # 오늘 TODO: 파일이 없어도 맨 앞 탭으로 고정(화면이 빈 상태 안내)
+        p = todo_path()
+        rel = os.path.relpath(p, store.ROOT)
+        seen.add(rel)
+        out.append({"path": rel, "name": "오늘 TODO " + os.path.basename(p)[5:-3], "mtime": int(os.stat(p).st_mtime) if os.path.isfile(p) else 0,
+                    "pin": True, "missing": not os.path.isfile(p)})
 
     def add(rel, label=None):
         p = os.path.realpath(os.path.join(store.ROOT, rel))
@@ -366,6 +548,8 @@ def list_skills():
         if name and SKILL_NAME_RE.match(name) and name not in found:
             found[name] = {"name": name, "desc": desc or "", "src": src}
 
+    add("todo", "오늘 TODO에 추가 — /todo 내용", "AgentTalk")  # 화면 자체 명령(보내면 방 글 대신 오늘 TODO md 에 한 줄)
+
     for base, src in ((os.path.join(store.ROOT, ".claude", "skills"), "프로젝트"), (os.path.join(SKILL_HOME, "skills"), "사용자")):
         for p in sorted(glob.glob(os.path.join(base, "*", "SKILL.md"))):
             f = _front(p)
@@ -397,18 +581,19 @@ class H(BaseHTTPRequestHandler):
     TLS = False
 
     def _gate(self, path, q):
-        """접속 허용 검사. 막으면 응답을 보내고 False. loopback 은 토큰 없이, Tailscale 은 토큰(?t= 또는 쿠키), 나머지 403."""
+        """접속 허용 검사. 막으면 응답을 보내고 False. loopback 은 토큰 없이, Tailscale·터널은 토큰(?t= 또는 쿠키), 나머지 403."""
         self._cookie = None
         try:
             ip = ipaddress.ip_address(self.client_address[0])
         except ValueError:
             ip = None
-        if ip is not None and ip.is_loopback:
+        tunnel = self._via_tunnel()
+        if ip is not None and ip.is_loopback and not tunnel:
             return True
-        if ip is None or TAILNET is None or ip not in TAILNET:
+        if ip is None or not (ip.is_loopback or (TAILNET is not None and ip in TAILNET)):
             self._send(403, "forbidden", "text/plain")
             return False
-        if path in PUBLIC:  # 홈 화면 아이콘·manifest: 폰 OS 가 쿠키 없이 가져갈 수 있음
+        if path in PUBLIC and not tunnel:  # 홈 화면 아이콘·manifest: 폰 OS 가 쿠키 없이 가져갈 수 있음(터널은 예외 없음)
             return True
         jar = {}
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -418,10 +603,21 @@ class H(BaseHTTPRequestHandler):
             return True
         t = (q.get("t") or [""])[0]
         if hmac.compare_digest(t.encode(), TOKEN.encode()) or (t and pair_code_ok(t)):
-            self._cookie = f"{COOKIE}={TOKEN}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax" + ("; Secure" if self.TLS else "")
+            https = self.TLS or tunnel  # 터널 요청이면 바깥 프로토콜 헤더와 상관없이 항상 Secure
+            self._cookie = f"{COOKIE}={TOKEN}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax" + ("; Secure" if https else "")
             return True
         self._send(401, "unauthorized", "text/plain")
         return False
+
+    def _via_tunnel(self):
+        """터널·프록시를 거친 요청이면 True: 프록시 헤더가 하나라도 있거나 Host 가 터널 주소."""
+        names = {k.lower() for k in self.headers.keys()}
+        return (any(h in names for h in PROXY_HEADERS) or any(n.startswith(PROXY_PREFIXES) for n in names)
+                or tunnel_host(self.headers.get("Host", "")))
+
+    def _host_ok(self):
+        h = self.headers.get("Host", "")
+        return h in self.ALLOWED or tunnel_host(h)
 
     def _send(self, code, body, ctype="text/html; charset=utf-8", headers=None, csp=CSP):
         b = body.encode("utf-8") if isinstance(body, str) else body
@@ -434,6 +630,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", csp)
         self.end_headers()
         self.wfile.write(b)
@@ -446,7 +643,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, f.read(), ctype or mimetypes.guess_type(p)[0] or "application/octet-stream")
 
     def do_GET(self):
-        if self.headers.get("Host", "") not in self.ALLOWED:
+        if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
         u = urllib.parse.urlsplit(self.path)
         path, q = u.path, urllib.parse.parse_qs(u.query)
@@ -463,7 +660,7 @@ class H(BaseHTTPRequestHandler):
             return self._file(CA_PEM, "application/x-x509-ca-cert")
         if path == "/api/config":  # 화면이 쓰는 설정(비밀값 없음)
             return self._json(200, {"root": store.ROOT, "roomsRel": os.path.relpath(store.ROOMS, store.ROOT) + "/",
-                                    "master": store.MASTER, "jiraSite": JIRA_SITE, "jiraTargets": JIRA_TARGETS,
+                                    "master": store.MASTER, "mode": "orca" if config.ORCA_ON else "tmux", "jiraSite": JIRA_SITE, "jiraTargets": JIRA_TARGETS,
                                     "docDirs": [d for d in (os.path.relpath(p, store.ROOT) for p in FILE_ROOTS) if not d.startswith(".")]})  # 글 속 경로 링크 대상
         if path == "/api/rooms":
             return self._json(200, {"rooms": with_avatars(store.list_rooms()), "now": store.now().isoformat(timespec="seconds")})
@@ -480,7 +677,7 @@ class H(BaseHTTPRequestHandler):
                       for t in store.typing(key) if t["id"] in by]
             if key == "_master":
                 info = dict(info, watchers=master_watchers())
-            return self._json(200, {"room": dict(info, alive=agent_alive(key), dir=os.path.relpath(store.room_dir(key), store.ROOT)),
+            return self._json(200, {"room": dict(info, alive=agent_alive(key), sessionAlive=session_alive(key, info), dir=os.path.relpath(store.room_dir(key), store.ROOT)),
                                     "messages": store.fold(key), "typing": typing})
         if path == "/api/skills":
             return self._json(200, {"skills": list_skills()})
@@ -556,12 +753,16 @@ class H(BaseHTTPRequestHandler):
         return self._send(404, "not found", "text/plain")
 
     def do_POST(self):
-        if self.headers.get("Host", "") not in self.ALLOWED:
+        if not self._host_ok():
             return self._json(403, {"code": "forbidden"})
         if not self._gate(None, {}):  # POST 는 ?t= 로 쿠키를 받지 않음(쿠키만)
             return
         origin = self.headers.get("Origin")
-        if origin and urllib.parse.urlsplit(origin).netloc not in self.ALLOWED:
+        o = urllib.parse.urlsplit(origin).netloc if origin else None
+        if self._via_tunnel():  # 터널 요청은 Origin 필수, 그리고 Host 와 같아야 함(Origin 없는 POST 로 카드 허용 차단)
+            if not o or o != self.headers.get("Host", ""):
+                return self._json(403, {"code": "forbidden_origin"})
+        elif origin and o not in self.ALLOWED:
             return self._json(403, {"code": "forbidden_origin"})
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             return self._json(415, {"code": "json_only"})
@@ -579,6 +780,15 @@ class H(BaseHTTPRequestHandler):
         except ValueError as e:
             return self._json(400, {"code": str(e)})
 
+    def tmux_missing(self):
+        """Orca 없이 쓰는데 tmux 가 없으면 쉬운 안내(409)를 보내고 True."""
+        try:
+            tmux_agent.tmux_bin()
+            return False
+        except tmux_agent.TmuxMissing as e:
+            self._json(409, {"code": "tmux_missing", "detail": str(e)})
+            return True
+
     def route(self, path, body):
         if path == "/api/rooms":
             title = clean(body.get("title"), 120)
@@ -586,6 +796,17 @@ class H(BaseHTTPRequestHandler):
             repos = [clean(r, 60) for r in body.get("repos") or [] if isinstance(r, str)][:10]
             if not title:
                 return self._json(400, {"code": "title_required"})
+            if not config.ORCA_ON:  # Orca 없이: 키가 없어도 방을 만들고 담당 에이전트를 바로 띄운다(tmux)
+                if key and not re.match(r"^[A-Z][A-Z0-9]+-\d+$", key):
+                    return self._json(400, {"code": "bad_key"})
+                if key and os.path.isdir(store.room_dir(key)):
+                    return self._json(200, {"ok": True, "key": key, "existed": True})
+                if self.tmux_missing():
+                    return
+                key, made = at.create_room(title, key or None, repos, agent=False)
+                if made:
+                    start_launch(key)
+                return self._json(200, {"ok": True, "key": key, "existed": not made, "launched": made})
             if not key:  # 티켓 없음 → master 방에서 먼저 논의(사용자 결정)
                 m = store.post("_master", {"from": "user", "role": "user", "type": "TEXT",
                                            "text": f"새 작업 논의 요청 — 「{title}」(티켓 없음, 레포: {', '.join(repos) or '-'}). 방을 만들기 전에 범위를 같이 정해 줘. 정해지면 at.py create 로 방을 만들 것.", "kind": "new-task"})
@@ -597,6 +818,15 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "key": key, "existed": True})
             at.create_room(title, key, repos, agent="request")  # 에이전트는 master 가 at.py launch 로(화면은 요청만)
             return self._json(200, {"ok": True, "key": key, "requested": True})
+        if path == "/api/todo":
+            return self._json(200, dict(ok=True, **add_todo(body.get("text"), body.get("room"))))
+        if path == "/api/doc/toggle":
+            try:
+                return self._json(200, dict(ok=True, **toggle_task(body.get("path"), body.get("idx"), bool(body.get("checked")), body.get("line"))))
+            except LookupError:
+                return self._json(404, {"code": "not_found"})
+            except ValueError as e:
+                return self._json(409 if str(e) == "conflict" else 400, {"code": str(e)})
         m = re.match(r"^/api/jira/([^/]+)/transition$", path)
         if m:
             key, target, c = m.group(1), body.get("to"), jira_conf()
@@ -616,6 +846,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(409, {"code": "already_on"})
             try:
                 h = at.master_rewatch()
+            except tmux_agent.TmuxMissing as e:
+                return self._json(409, {"code": "tmux_missing", "detail": str(e)})
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 return self._json(502, {"code": "send_failed", "detail": str(e)[:200]})
             if h == "skip":
@@ -646,6 +878,13 @@ class H(BaseHTTPRequestHandler):
         if act == "launch":  # 바로 띄우지 않고 _master 방에 생성 요청 한 줄만(실제 launch 는 master 전용)
             if key in store.FIXED:
                 return self._json(403, {"code": "fixed_room"})
+            if not config.ORCA_ON:  # Orca 없이: [에이전트 만들기]가 tmux 로 바로 띄운다
+                if self.tmux_missing():
+                    return
+                code = start_launch(key)
+                if code:
+                    return self._json(409, {"code": code})
+                return self._json(200, {"ok": True, "launched": True})
             return self._json(200, {"ok": True, "requested": at.request_agent(key, "화면 [에이전트 생성 요청]")})
         ms = store.messages(key)
         by = {x["id"]: x for x in ms}
@@ -686,6 +925,8 @@ class H(BaseHTTPRequestHandler):
             except OSError:
                 pass
             bridge_user(key, saved, by)
+            if not config.ORCA_ON:
+                threading.Thread(target=nudge_watch, args=(key, saved["id"]), daemon=True).start()
             info = store.room_info(key) or {}
             if not key.startswith("_") and (info.get("agent") or {}).get("state") in ("none", None) and info.get("source") == "jira":
                 at.request_agent(key, "Jira 자동 개설 방 첫 글")  # 바로 띄우지 않고 master 방에 생성 요청
@@ -695,7 +936,7 @@ class H(BaseHTTPRequestHandler):
             d = by.get(ref)
             if not d or d["type"] != "DECISION":
                 return self._json(404, {"code": "no_decision"})
-            if any(x["type"] == "RESOLVE" and x.get("ref") == ref for x in ms):
+            if any(x["type"] == "RESOLVE" and x.get("ref") == ref and store.resolves(x, d) for x in ms):
                 return self._json(409, {"code": "already_resolved"})
             result = body.get("result")
             if result not in ("APPROVED", "REJECTED"):
@@ -744,6 +985,8 @@ if __name__ == "__main__":
     os.makedirs(store.ROOMS, exist_ok=True)
     for k, t in store.FIXED.items():
         store.ensure_room(k, t)
+    if not config.ORCA_ON:
+        welcome.seed()  # 처음 뜰 때(방이 비어 있을 때만) master 방 환영 글·예시 방(Orca 없이 쓰는 설치만)
     if config.ORCA_ON and config.JIRA.get("auto_rooms") and os.environ.get("AGENTTALK_JIRA", "1") == "1":
         threading.Thread(target=jira_loop, daemon=True).start()
     print(f"AgentTalk: http://localhost:{PORT}  방: {store.ROOMS}", flush=True)
