@@ -29,7 +29,7 @@ Clone it with gh repo clone bomin0830/agenttalk ~/agenttalk, then read ~/agentta
 ```
 
 > [!NOTE]
-> If Homebrew or gh is missing, install them first and finish `gh auth login` (with a GitHub account that has access to this private repo) before pasting. Repo: https://github.com/bomin0830/agenttalk
+> If Homebrew or gh is missing, install them first and finish `gh auth login` (any GitHub account) before pasting. Repo: https://github.com/bomin0830/agenttalk
 
 When the install finishes, open http://localhost:4900 (default port) in your browser. The [User Guide](docs/USER_GUIDE.en.md) explains how to use it.
 
