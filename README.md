@@ -29,7 +29,7 @@ gh repo clone bomin0830/agenttalk ~/agenttalk 로 받은 뒤 ~/agenttalk/INSTALL
 ```
 
 > [!NOTE]
-> Homebrew·gh가 없으면 먼저 설치하고 `gh auth login`(레포에 초대된 GitHub 계정)을 마친 뒤에 붙여 넣으세요. 레포: https://github.com/bomin0830/agenttalk
+> Homebrew·gh가 없으면 먼저 설치하고 `gh auth login`(아무 GitHub 계정)을 마친 뒤에 붙여 넣으세요. 레포: https://github.com/bomin0830/agenttalk
 
 설치가 끝나면 브라우저에서 http://localhost:4900 (기본 포트)을 연다. 쓰는 법은 [사용자 가이드](docs/USER_GUIDE.ko.md)에 있다.
 
