@@ -15,7 +15,7 @@
 3. `gh --version`으로 GitHub CLI가 있는지 본다. 없으면 `brew install gh`.
 4. `gh auth status`로 로그인 상태를 본다. 로그인이 안 돼 있으면 사용자에게 부탁한다:
    「터미널에 `gh auth login`을 입력하고, 안내대로 GitHub.com → HTTPS → 브라우저 로그인을 골라 주세요. 끝나면 알려 주세요.」
-   (이 레포는 비공개라 레포에 초대된 GitHub 계정으로 로그인해야 한다.)
+   (이 레포는 공개라 아무 GitHub 계정이면 된다. 로그인은 `gh repo clone`을 쓰기 위해 필요하다.)
 5. `gh repo clone bomin0830/agenttalk ~/agenttalk`
 
 ## 2. 필요한 프로그램 확인
