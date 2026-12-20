@@ -259,24 +259,7 @@ async function jiraSet(to) {
   S.jira.busy = false; renderChat(false);
 }
 
-// ---------- 욕설 지우개: 말풍선에 보일 때만 가린다(저장 원문·watch 로 가는 글은 그대로) ----------
-// 목록은 이 한 곳에서 관리한다(시안 목록 + 일반 단어 오탐 예외). 예외: 시발점·시발역, 수박씨 발라, 새끼손가락, 미친 듯이, 닥쳐오다, "전원이 꺼져 있다"
-// 변형도 잡는다: 글자 반복(씨이이 X, 씨씨발 O)과 글자 사이에 끼운 ~ ! . 숫자·특수문자(개~~새끼, 씨1발). 공백을 끼운 것은 초성(ㅅ ㅂ)과 「개 새끼」만(아저씨 발, 고시 발표 같은 오탐 때문)
-const CZ_SEP = '[~!.,_\\-*^@#$%&+=\'"`|/\\\\:;?ㆍ·0-9]*', CZ_SEPS = '[\\s~!.,_\\-*^@#$%&+=\'"`|/\\\\:;?ㆍ·0-9]*';
-const czW = (w, sp) => [...w].map(c => c + '+').join(sp ? CZ_SEPS : CZ_SEP);
-const CZ_RE = new RegExp([
-  '(?<!수박)' + czW('씨발') + '(?!라)', czW('시발') + '(?![점역])', czW('ㅅㅂ', 1), czW('ㅆㅂ', 1), czW('개새끼', 1), czW('새끼') + '(?!손|발가락|줄)', czW('병신'), czW('ㅂㅅ', 1), czW('존나'), czW('ㅈㄴ', 1),
-  czW('미친놈'), czW('미친') + '(?!\\s?듯)', czW('지랄'), czW('ㅈㄹ', 1), czW('닥쳐') + '(?![오와온올])', '(?<![가-힣])(?<![이가은는]\\s)' + czW('꺼져') + '(?![가-힣]|\\s*있)', czW('염병'), '좆+', czW('뻐큐'),
-  // 12-15 보강. 예외: 5개년·몇 개년, 등신대, 씹다·씹어(먹는 뜻), 새 키우기, 호로록. 애미·애비는 욕으로 쓰인 꼴(니애미, 애미 없는 등)만
-  czW('개놈', 1), '(?<![0-9일이삼사오육칠팔구십백몇여]\\s?)' + czW('개년', 1), czW('개자식', 1), czW('개소리', 1), czW('개같', 1), '썅+', czW('쌍놈'), czW('쌍년'),
-  czW('새꺄'), czW('새키') + '(?![우워])', czW('색히'), '씹+(?![다어었는고을기히혀으겠지네])', '(?<![가-힣])(?<![이가은는]\\s)' + czW('꺼지라'), czW('등신') + '(?!대)',
-  czW('호로') + CZ_SEP + '(?:새끼|자식|놈|년)', '(?<![가-힣])' + czW('니미'), czW('느금'), '(?:니|느그|너희?)\\s?(?:애미|애비)', '(?:애미|애비)\\s?(?:뒤진|없는|애비|애미)',
-  // 12-17 보강: 씨발 모음 변형(씨~벌·씨빨·씨팔·쒸발·시벌·쉬팔 등). 예외: 벌써·벌레·벌금·벌점·벌칙, 시팔·시벌은 앞에 한글이 붙으면 제외(십시팔 등)
-  '(?<!수박)[씨쒸]+' + CZ_SEP + '[벌빨팔뻘]+(?![써레금점칙])', '(?<![가-힣])[시쉬]+' + CZ_SEP + '[벌빨팔뻘]+(?![써레금점칙])',
-  // 띄어 쓴 꼴(씨 발, 시 ~ 벌)은 앞뒤가 떨어진 한 단어일 때만(아저씨 발, 김 씨 발표, 이 씨~ 벌써, 3시 발 열차 제외). 「시 팔」은 신체 팔과 겹쳐 씨·쒸만
-  '(?<![가-힣0-9])(?:[씨쒸]+' + CZ_SEPS + '[발벌빨팔뻘]+|[시쉬]+' + CZ_SEPS + '[발벌빨뻘]+)(?![가-힣])',
-].join('|'), 'g');
-const czMask = t => String(t ?? '').replace(CZ_RE, w => '●'.repeat(w.length)); // 목록 미리보기·알림 카드·브라우저 알림용(애니메이션 없이 ●●)
+// 욕설 지우개 목록(CZ_RE)·czMask 는 static/czmask.js(서비스 워커 푸시 알림과 같이 씀)
 const CZ = {seen: null, anim: new Set(), q: [], busy: false}; // seen: 이 방에서 이미 보여 준 글 id(처음 그릴 때 전부 넣어 애니메이션 없이 가림)
 // 말풍선 글자 중 욕설을 <span class="cz"> 로 감싼다. 새로 나타난 글만 지우개 애니메이션 대기열에 넣고, 나머지는 바로 가린 상태(on)
 function czRender() {
@@ -1058,7 +1041,21 @@ function notifWorthy(m) {
   return m.type === 'DECISION' || m.type === 'QUESTION' || !!m.done || !!(m.quote && m.quote.role === 'user');
 }
 function renderNotifBtn() { $('notifBtn').classList.toggle('hidden', !canNotify() || Notification.permission !== 'default'); }
-async function notifOn() { try { await Notification.requestPermission(); } catch (e) { /* 막힌 브라우저 */ } renderNotifBtn(); }
+async function notifOn() { try { await Notification.requestPermission(); } catch (e) { /* 막힌 브라우저 */ } renderNotifBtn(); pushSub(); }
+// Web Push: 알림이 허용된 기기는 접속할 때마다 구독을 서버에 저장(앱을 닫아도 서버가 보냄). 서버 키가 바뀌었으면 다시 구독
+async function pushSub() {
+  if (!canNotify() || Notification.permission !== 'granted' || !('PushManager' in window)) return;
+  try {
+    const reg = await swReg; if (!reg) return;
+    await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob((await api('/api/push/key')).key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription();
+    const old = sub && sub.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
+    if (sub && (!old || old.length !== key.length || old.some((b, i) => b !== key[i]))) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+    await api('/api/push/subscribe', {sub: sub.toJSON()});
+  } catch (e) { /* 푸시 미지원·차단: 폴링 알림만 */ }
+}
 async function sysNotify(r, prevId) {
   if (!canNotify() || Notification.permission !== 'granted') return;
   if (document.visibilityState === 'visible' && document.hasFocus() && S.active === r.key) return; // 지금 보고 있는 방
@@ -1381,7 +1378,7 @@ window.addEventListener('popstate', e => { document.body.dataset.mv = (e.state &
 if (/[?&]t=/.test(location.search)) history.replaceState(null, '', location.pathname); // 토큰은 쿠키로 받았으니 주소창·기록에서 지움
 
 if (!isMob() && innerWidth < 1100) state.md.open = mdDefault = false; // 태블릿 폭: 처음엔 목록+채팅 두 칸(문서는 오른쪽 도크·문서 링크로 열림)
-initResizers(); syncPanels(); renderChat(false); renderDocs(); renderNotifBtn();
+initResizers(); syncPanels(); renderChat(false); renderDocs(); renderNotifBtn(); pushSub();
 { const k = (location.hash.match(/^#room=(.+)$/) || [])[1]; if (k) { history.replaceState(null, '', location.pathname); setMv('chat'); selectRoom(decodeURIComponent(k)); } } // 알림을 눌러 새 창으로 열림
 window.addEventListener('resize', syncPanels);
 api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); loadRooms(); if (S.room) renderChat(false); }).catch(() => {}); // 설정(mode 등)보다 방이 먼저 열렸으면 머리줄 다시 그림

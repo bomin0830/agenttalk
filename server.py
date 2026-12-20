@@ -3,12 +3,12 @@
 설정: config.json(README.md 참고). 환경변수: AGENTTALK_PORT(config port 보다 우선), AGENTTALK_ROOMS(시험용 방 폴더), AGENTTALK_CONFIG(설정 파일 경로), AGENTTALK_TODO_DIR(시험용 TODO 폴더)
 """
 import base64, glob, hmac, ipaddress, json, mimetypes, os, re, secrets, subprocess, sys, threading, time, urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store, at, tmux_agent, welcome
+import config, store, at, tmux_agent, welcome, webpush
 
 PORT = int(os.environ.get("AGENTTALK_PORT") or config.get("port", 4900))
 TLS_PORT = int(os.environ.get("AGENTTALK_TLS_PORT", str(PORT + 1)))  # https(브라우저 알림용). 같은 핸들러·같은 _gate
@@ -50,7 +50,7 @@ STATIC = {"/": "static/index.html", "/app.js": "static/app.js", "/app.css": "sta
           "/favicon.png": "static/favicon.png", "/apple-touch-icon.png": "static/apple-touch-icon.png",
           "/vendor/marked.min.js": "vendor/marked.min.js", "/vendor/purify.min.js": "vendor/purify.min.js",
           "/manifest.webmanifest": "static/manifest.webmanifest", "/icon-192.png": "static/icon-192.png", "/icon-512.png": "static/icon-512.png",
-          "/sw.js": "static/sw.js"}
+          "/sw.js": "static/sw.js", "/czmask.js": "static/czmask.js"}
 PUBLIC = {"/favicon.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/ca.pem"}  # 토큰 없이 받는 것(ca.pem 은 공개 루트 인증서)
 CHATLOG_DIRS = {k: config.abspath(v) for k, v in config.get("chatlog_dirs", {}).items()}  # 선택: 방별 지난 대화 md 폴더
 SHOT_DIR = config.path("capture_dir")  # [최근 캡처 첨부]가 읽는 폴더(비우면 꺼짐)
@@ -679,6 +679,11 @@ class H(BaseHTTPRequestHandler):
                 info = dict(info, watchers=master_watchers())
             return self._json(200, {"room": dict(info, alive=agent_alive(key), sessionAlive=session_alive(key, info), dir=os.path.relpath(store.room_dir(key), store.ROOT)),
                                     "messages": store.fold(key), "typing": typing})
+        if path == "/api/push/key":  # Web Push: 브라우저 구독용 VAPID 공개키
+            try:
+                return self._json(200, {"key": webpush.public_key()})
+            except Exception:
+                return self._json(503, {"code": "push_off"})
         if path == "/api/skills":
             return self._json(200, {"skills": list_skills()})
         if path == "/api/repos":
@@ -790,6 +795,9 @@ class H(BaseHTTPRequestHandler):
             return True
 
     def route(self, path, body):
+        if path == "/api/push/subscribe":
+            webpush.add_sub(body.get("sub"))
+            return self._json(200, {"ok": True})
         if path == "/api/rooms":
             title = clean(body.get("title"), 120)
             key = clean(body.get("key"), 30).upper()
@@ -964,6 +972,69 @@ class H(BaseHTTPRequestHandler):
             sys.stderr.write("%s %s\n" % (datetime.now().strftime("%m-%d %H:%M:%S"), re.sub(r"([?&]t=)[^&\s\"]+", r"\1***", fmt % args)))
 
 
+def push_worthy(m):
+    """화면 app.js notifWorthy 와 같은 조건(fold 결과 기준: toAgent 글은 이미 빠짐, quote 붙음)."""
+    if m.get("role") != "agent" or m.get("toAgent"):
+        return False
+    return m.get("type") in ("DECISION", "QUESTION") or bool(m.get("done")) or (m.get("quote") or {}).get("role") == "user"
+
+
+def push_payload(key, info, m):
+    """화면 sysNotify 와 같은 제목·본문."""
+    label = {"DECISION": "🔴 결정 필요", "QUESTION": "❓ 질문"}.get(m["type"]) or ("✅ 완료" if m.get("done") else "💬 답장")
+    title = f"{label} · {info.get('title', key) if info.get('fixed') else key}"
+    text = (m.get("title") or m.get("text")) if m["type"] == "DECISION" else m.get("text")
+    first = next((x.strip() for x in (text or "").split("\n") if x.strip()), "")
+    return {"title": title, "body": first[:120], "tag": m["id"], "key": key}
+
+
+def push_loop():
+    """방 messages.jsonl 이 바뀌면(at.py 등 다른 프로세스가 쓴 글 포함) 새 알림 대상 글을 Web Push 로 보낸다.
+    글 저장과 따로 도는 스레드라 전송이 느리거나 실패해도 글 저장은 막히지 않는다. 시작 때 있던 글은 보내지 않는다."""
+    seen, sig = {}, {}
+    sent = set()  # 방과 무관한 보낸 글 id(합치기로 다른 방에 다시 들어와도 한 번만). 10분 지난 id 는 어차피 안 보내므로 그때 지움
+    start = None  # 서버 시작 때 있던 방: 처음 읽을 때(실패하면 다음 성공 때) 기준만 잡는다
+    while True:
+        try:
+            keys = os.listdir(store.ROOMS) if os.path.isdir(store.ROOMS) else []
+        except OSError:
+            keys = []
+        if start is None:
+            start = set(keys)
+        fresh = store.new_id(store.now() - timedelta(minutes=10))  # 이보다 오래된 id 는 합치기·이전·백업 복원으로 다시 들어온 옛 글
+        sent = {i for i in sent if i > fresh}
+        for k in keys:
+            if not store.KEY_RE.match(k):
+                continue
+            try:  # 한 방 오류가 다른 방·첫 기준 잡기를 망치지 않게 방마다
+                p = os.path.join(store.ROOMS, k, "messages.jsonl")
+                try:
+                    st = os.stat(p)
+                except OSError:  # 글 파일이 아직 없는 방: 시작 때 있던 방이면 빈 기준을 잡아 첫 글부터 보냄
+                    if k in start and k not in seen:
+                        seen[k] = set()
+                    continue
+                s = (st.st_mtime_ns, st.st_size)
+                if sig.get(k) == s:
+                    continue
+                ms = store.fold(k)
+                sig[k] = s
+                base = k not in seen and k in start  # 시작 때 있던 방의 첫 읽기: 기준만(새로 생긴 방은 글 전부가 새 글)
+                old = seen.get(k, set())  # 본 글 id 집합(같은 초에 올라온 글은 id 순서가 올린 순서와 다를 수 있어 최댓값 비교를 쓰지 않음)
+                seen[k] = {m["id"] for m in ms}
+                if base:
+                    continue
+                new = [m for m in ms if m["id"] not in old and m["id"] not in sent and m["id"] > fresh and push_worthy(m)]
+                sent.update(m["id"] for m in new)
+                if new:
+                    info = store.room_info(k) or {}
+                    data = [push_payload(k, info, m) for m in new]
+                    threading.Thread(target=lambda d=data: [webpush.send_all(x) for x in d], daemon=True).start()
+            except Exception as e:
+                sys.stderr.write(f"push 오류({k}): {e}\n")
+        time.sleep(2)
+
+
 def jira_loop():
     """Orca Jira 연결이 있으면 5분마다 내 진행 중 티켓(jira.jql)으로 방(에이전트 없이) 만들기."""
     while True:
@@ -987,6 +1058,11 @@ if __name__ == "__main__":
         store.ensure_room(k, t)
     if not config.ORCA_ON:
         welcome.seed()  # 처음 뜰 때(방이 비어 있을 때만) master 방 환영 글·예시 방(Orca 없이 쓰는 설치만)
+    try:
+        webpush.vapid()  # 처음 실행 때 VAPID 키 생성(state/vapid.json)
+        threading.Thread(target=push_loop, daemon=True).start()
+    except Exception as e:  # 키 파일이 깨졌으면 푸시만 끄고 서버는 켠다
+        print(f"Web Push 끔: state/vapid.json 읽기 실패({type(e).__name__})", flush=True)
     if config.ORCA_ON and config.JIRA.get("auto_rooms") and os.environ.get("AGENTTALK_JIRA", "1") == "1":
         threading.Thread(target=jira_loop, daemon=True).start()
     print(f"AgentTalk: http://localhost:{PORT}  방: {store.ROOMS}", flush=True)
