@@ -209,6 +209,7 @@ function renderChat(scroll) {
   const more = S.msgs.length - list.length;
   const dg = decGroups(), byId = Object.fromEntries(S.msgs.map(m => [m.id, m]));
   const ordered = list.map(m => byId[dg.slot[m.id]] || m); // 묶음 안은 올린 순서(파일 순서)로
+  LIVE = liveIds();
   box.innerHTML = (more > 0 ? `<button class="more" data-act="showAll">이전 메시지 ${more}개 더 보기</button>` : '') + ordered.map(m => msgHtml(m, dg.of[m.id])).join('') + S.typing.map(typingHtml).join('');
   renderReply();
   czRender();
@@ -452,6 +453,33 @@ function quoteHtml(m) {
   const q = m.quote;
   return `<div class="quote" data-act="jump" data-id="${esc(q.id)}" title="클릭하여 원본 메시지로 이동">${q.image ? `<img src="${esc(imgSrc(m, q.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} ${esc(q.role === 'user' ? '나' : q.from)}에게 답장</div><div class="qt">${esc(q.text)}</div></div></div>`;
 }
+// 「진행」 보고는 24시간 안이면 「진행 중… N분」으로 센다. 같은 사람이 같은 일(replyTo 같음, 한쪽에 replyTo 없으면 같은 일로 봄)에
+// 새 보고(완료 등)를 올리거나, 사용자가 그 일을 중단하면 멈춤. 다른 일의 완료 보고로는 멈추지 않는다.
+const LIVE_MAX = 24 * 3600e3;
+let LIVE = new Set();
+function liveIds() {
+  const live = new Set(), open = [];
+  for (const m of S.msgs) {
+    for (const p of open) {
+      if (!live.has(p.id)) continue;
+      const same = !p.replyTo || !m.replyTo || m.replyTo === p.replyTo;
+      if ((m.role === 'agent' && m.type === 'REPORT' && m.from === p.from && same) || (m.kind === 'stop' && p.replyTo && m.stopRef === p.replyTo)) live.delete(p.id);
+    }
+    if (m.role === 'agent' && m.type === 'REPORT' && m.stage === '진행' && !m.done && Date.now() - new Date(m.ts) < LIVE_MAX) { live.add(m.id); open.push(m); }
+  }
+  return live;
+}
+function elapsed(ts) {
+  const min = Math.floor(Math.max(0, Date.now() - new Date(ts)) / 60e3);
+  return min < 1 ? '방금' : min < 60 ? `${min}분` : `${Math.floor(min / 60)}시간${min % 60 ? ` ${min % 60}분` : ''}`;
+}
+// 목록을 다시 그리지 않고 진행 시간 글자만 바꾼다
+function tickLive() {
+  document.querySelectorAll('#msgs .stage.live').forEach(el => {
+    if (Date.now() - new Date(el.dataset.ts) >= LIVE_MAX) { el.className = 'stage'; el.textContent = '진행'; return; }
+    el.querySelector('.el').textContent = elapsed(el.dataset.ts);
+  });
+}
 const TYPE_LABEL = {REPORT: '보고', QUESTION: '질문', DECISION: '결정 요청', TEXT: ''};
 function msgHtml(m, g) {
   const id = esc(m.id);
@@ -463,7 +491,8 @@ function msgHtml(m, g) {
     return `<div class="msg me" id="msg-${id}"><div class="col"><div class="tline">${'<div class="bubble b-user">' + quoteHtml(m) + richText(m.text) + imgsHtml(m) + filesHtml(m) + docCards(m) + '</div>'}<span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">${repBtn}${time}</span></div></div></div>`;
   }
   const lbl = m.type === 'QUESTION' && m.badge === 'todo' ? '할 것' : m.type === 'DECISION' && m.badge === 'check' ? '확인 요청' : TYPE_LABEL[m.type];
-  const nm = `<div class="nm">${esc(m.from)}${lbl ? `<span class="typ ${m.type === 'QUESTION' ? 'q' : ''}">${lbl}</span>` : ''}${m.stage ? `<span class="stage">${esc(m.stage)}</span>` : ''}${m.done ? '<span class="stage">완료</span>' : ''}</div>`;
+  const stage = !m.stage ? '' : LIVE.has(m.id) ? `<span class="stage live" data-ts="${esc(m.ts)}">진행 중<span class="ell" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span> <b class="el">${elapsed(m.ts)}</b></span>` : `<span class="stage">${esc(m.stage)}</span>`;
+  const nm = `<div class="nm">${esc(m.from)}${lbl ? `<span class="typ ${m.type === 'QUESTION' ? 'q' : ''}">${lbl}</span>` : ''}${stage}${m.done ? '<span class="stage">완료</span>' : ''}</div>`;
   let body;
   if (m.type === 'DECISION') body = decisionHtml(m, g);
   else {
@@ -1385,3 +1414,4 @@ api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); loadRooms(); if 
 loadRooms();
 setInterval(() => { loadRooms(); loadMsgs(false); }, 3000);
 setInterval(() => { if (S.active) loadDocs(); }, 10000);
+setInterval(tickLive, 15000);

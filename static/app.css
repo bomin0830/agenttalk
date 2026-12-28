@@ -96,6 +96,10 @@ body.is-resizing{cursor:col-resize!important}
 .typ{font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;background:var(--accent-soft);color:var(--accent)}
 .typ.q{background:var(--accent);color:#fff}
 .stage{font-size:10px;color:var(--muted2)}
+.stage.live{color:var(--accent);font-weight:600;white-space:nowrap}.msg .nm{flex-wrap:wrap}
+.ell i{font-style:normal;animation:ell 1.4s infinite}.ell i:nth-child(2){animation-delay:.2s}.ell i:nth-child(3){animation-delay:.4s}
+@keyframes ell{0%,20%{opacity:.15}50%{opacity:1}100%{opacity:.15}}
+@media (prefers-reduced-motion:reduce){.ell i{animation:none}}
 .quote{display:flex;gap:8px;align-items:center;padding:6px 10px;border-left:3px solid var(--accent);background:rgba(0,0,0,.05);border-radius:0 8px 8px 0;margin-bottom:6px;cursor:pointer;font-size:11px;white-space:normal}
 .b-user .quote{background:rgba(255,255,255,.18);border-left-color:rgba(255,255,255,.8)}
 .quote img{width:28px;height:28px;border-radius:4px;object-fit:cover}
