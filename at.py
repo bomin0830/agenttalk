@@ -676,6 +676,15 @@ def launch(key):
 def leave(key):
     if key in store.FIXED:
         raise ValueError("고정 방은 나갈 수 없음")
+    try:
+        return _leave(key)
+    except Exception:
+        if os.path.isdir(store.room_dir(key)):  # 실패하면 「나가는 중」에 멈추지 않게 되돌린다(다시 누를 수 있게)
+            store.update_room(key, agent={"state": "stopped"})
+        raise
+
+
+def _leave(key):
     info = store.room_info(key) or {}
     wt = (info.get("agent") or {}).get("worktree") or (os.path.join(WORKSPACES, key) if WORKSPACES else "")
     if not config.ORCA_ON:  # tmux: 세션만 닫고 작업 폴더(만든 파일)는 남긴다

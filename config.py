@@ -1,7 +1,7 @@
 """AgentTalk 설정: config.json(없으면 기본값)을 읽는다. 경로 값은 ~ 를 풀고, 상대 경로는 root 기준.
 설정 파일 위치는 환경변수 AGENTTALK_CONFIG 로 바꿀 수 있다. 항목 설명은 config.example.json·README.md.
 """
-import json, os, sys
+import json, os, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.environ.get("AGENTTALK_CONFIG", os.path.join(HERE, "config.json"))
@@ -44,7 +44,7 @@ FIXED_ROOMS.setdefault("_master", {"title": "master", "owner": MASTER, "worktree
 
 ORCA = get("orca", {})
 ORCA_ON = bool(ORCA.get("enabled", False))
-ORCA_BIN = ORCA.get("bin") or "orca"
+ORCA_BIN = ORCA.get("bin") or shutil.which("orca") or "/Applications/Orca.app/Contents/Resources/bin/orca"  # 서버가 PATH 없이 떠도 찾게
 # 에이전트 작업 폴더(<폴더>/<키>). Orca 를 쓰면 설정값만(없으면 None), Orca 없이(tmux) 쓰면 기본 ~/agenttalk-work
 WORKSPACES = path("workspaces_dir") or (None if ORCA_ON else abspath("~/agenttalk-work"))
 if not ORCA_ON and not ((C.get("fixed_rooms") or {}).get("_master") or {}).get("worktree"):
