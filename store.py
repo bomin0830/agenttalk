@@ -209,6 +209,53 @@ def fold(key):
     return out
 
 
+# ---- 방 공지(카카오톡처럼 방마다 1개) ----------------------------------------------
+# docs/rooms/<키>/notice.json = {id, from, role, text, by, ts}. 새로 고정하면 바꿔 쓰고, 해제하면 지운다.
+# 원래 글 내용을 복사해 두므로 원래 글이 없어져도 공지 줄은 그대로 보인다. messages.jsonl 에 쓰지 않아 Web Push·watch 대상이 아니다.
+NOTICE_MAX = 2000
+
+
+def _notice_path(key):
+    return os.path.join(room_dir(key), "notice.json")
+
+
+def notice(key):
+    n = read_json(_notice_path(key), None)
+    return n if isinstance(n, dict) and n.get("id") else None
+
+
+def notice_text(m):
+    if m.get("type") == "DECISION":
+        s = "[결정요청] " + "\n".join(x for x in (m.get("title"), m.get("text")) if x)
+    else:
+        s = m.get("text") or ("📷 사진" if m.get("images") else "📎 " + ", ".join(f["name"] for f in m["files"]) if m.get("files") else "")
+    return s.strip()[:NOTICE_MAX]
+
+
+def set_notice(key, mid, by):
+    """mid 글을 이 방 공지로(있던 공지는 바뀜). 없는 글·결정 처리 줄·에이전트 전용 글·시스템 줄·중단 줄이면 ValueError."""
+    m = next((x for x in messages(key) if x["id"] == mid), None)
+    if not m or m["type"] == "RESOLVE" or m.get("toAgent") or m.get("role") == "system" or m.get("kind") == "stop":
+        raise ValueError("bad_notice")
+    n = {"id": mid, "from": m.get("from") or "", "role": m.get("role") or "", "text": notice_text(m),
+         "by": re.sub(r"[\x00-\x1f\x7f]", " ", str(by or "user"))[:60], "ts": now().isoformat(timespec="seconds")}
+    write_json(_notice_path(key), n)
+    return n
+
+
+def clear_notice(key, mid=None):
+    """mid 를 주면 지금 공지가 그 글일 때만 지운다(다른 곳에서 막 바꾼 새 공지를 옛 화면이 지우지 않게). 지금 공지가 다르면 ValueError(notice_changed)."""
+    if mid:
+        cur = notice(key)
+        if cur and cur["id"] != mid:
+            raise ValueError("notice_changed")
+    try:
+        os.remove(_notice_path(key))
+        return True
+    except FileNotFoundError:
+        return False
+
+
 # ---- 답장 입력중 표시 ----------------------------------------------------------
 # docs/rooms/<키>/.typing.json = {사용자 글 id: {"agent": 이름, "ts": iso}}. watch 가 글을 내보낼 때 기록,
 # 같은 방에 에이전트가 post 하면 해제(--reply 면 그 글만, 아니면 전부), TYPING_TTL 넘으면 자동 해제.

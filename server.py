@@ -677,7 +677,7 @@ class H(BaseHTTPRequestHandler):
                       for t in store.typing(key) if t["id"] in by]
             if key == "_master":
                 info = dict(info, watchers=master_watchers())
-            return self._json(200, {"room": dict(info, alive=agent_alive(key), sessionAlive=session_alive(key, info), dir=os.path.relpath(store.room_dir(key), store.ROOT)),
+            return self._json(200, {"room": dict(info, alive=agent_alive(key), sessionAlive=session_alive(key, info), dir=os.path.relpath(store.room_dir(key), store.ROOT), notice=store.notice(key)),
                                     "messages": store.fold(key), "typing": typing})
         if path == "/api/push/key":  # Web Push: 브라우저 구독용 VAPID 공개키
             try:
@@ -863,7 +863,7 @@ class H(BaseHTTPRequestHandler):
             if not h:
                 return self._json(404, {"code": "no_master_terminal"})
             return self._json(200, {"ok": True})
-        m = re.match(r"^/api/rooms/([^/]+)/(messages|resolve|read|leave|launch|pin|stop)$", path)
+        m = re.match(r"^/api/rooms/([^/]+)/(messages|resolve|read|leave|launch|pin|stop|notice)$", path)
         if not m:
             return self._json(404, {"code": "not_found"})
         key, act = urllib.parse.unquote(m.group(1)), m.group(2)
@@ -877,6 +877,13 @@ class H(BaseHTTPRequestHandler):
                 return self._json(403, {"code": "fixed_room"})
             store.update_room(key, pinned=bool(body.get("pinned")))
             return self._json(200, {"ok": True})
+        if act == "notice":  # 방 공지: {"id": 글 id} 고정(있던 공지는 바뀜), {"clear": true, "id": 지금 공지 id} 해제. 화면에서 고정한 사람은 사용자
+            if body.get("clear"):
+                try:
+                    return self._json(200, {"ok": True, "cleared": store.clear_notice(key, str(body.get("id") or ""))})
+                except ValueError as e:
+                    return self._json(409, {"code": str(e)})
+            return self._json(200, {"ok": True, "notice": store.set_notice(key, str(body.get("id") or ""), "user")})
         if act == "leave":
             if key in store.FIXED:
                 return self._json(403, {"code": "fixed_room"})

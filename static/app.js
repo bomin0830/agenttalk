@@ -144,9 +144,10 @@ async function selectRoom(key) {
 }
 async function loadMsgs(scroll) {
   if (!S.active) return renderChat(false);
-  let j;
-  try { j = await api(`/api/rooms/${enc(S.active)}/messages`); } catch (e) { return; }
-  const sig = JSON.stringify([j.messages.length, j.messages.at(-1)?.id, j.messages.filter(m => m.type === 'DECISION' && m.status !== 'PENDING').length, j.room.alive, j.room.sessionAlive, j.room.agent && j.room.agent.state, (j.room.watchers || []).map(w => w.on + w.last + w.ago), (j.typing || []).map(t => t.id)]);
+  let j; const key = S.active;
+  try { j = await api(`/api/rooms/${enc(key)}/messages`); } catch (e) { return; }
+  if (key !== S.active) return; // 기다리는 사이 다른 방으로 옮김: 이전 방 글·공지를 그리지 않음
+  const sig = JSON.stringify([j.messages.length, j.messages.at(-1)?.id, j.messages.filter(m => m.type === 'DECISION' && m.status !== 'PENDING').length, j.room.alive, j.room.sessionAlive, j.room.agent && j.room.agent.state, j.room.notice && j.room.notice.id + j.room.notice.ts, (j.room.watchers || []).map(w => w.on + w.last + w.ago), (j.typing || []).map(t => t.id)]);
   if (sig === S.msgsSig) return;
   const box = $('msgs');
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -183,7 +184,7 @@ function renderChat(scroll) {
   if (!S.active || !S.room) {
     head.innerHTML = `<span style="font-size:13px;font-weight:600;color:var(--muted)">선택된 Task 채팅방이 없습니다.</span>`;
     box.innerHTML = `<div class="empty" style="margin:auto">좌측 목록에서 진행중인 Task를 선택하거나 [+ 추가]를 눌러주세요.</div>`;
-    ban.classList.add('hidden'); renderWatch(null); return;
+    ban.classList.add('hidden'); renderWatch(null); renderNotice(); return;
   }
   const room = S.room, r = S.rooms.find(x => x.key === S.active) || {pending: [], agents: []};
   const pend = S.msgs.filter(m => m.type === 'DECISION' && m.status === 'PENDING');
@@ -200,6 +201,7 @@ function renderChat(scroll) {
    ${!room.fixed ? `<button class="ghost" data-act="openLeave" title="채팅방 나가기 및 에이전트 세션 정리">${icon('power')}<span>채팅방 나가기</span></button>` : ''}
    <button class="x" data-act="toggle" data-p="chat" title="채팅방 창 닫기">${icon('x')}</button></div>`;
   renderWatch(room.watchers);
+  renderNotice();
   if (pend.length) {
     ban.classList.remove('hidden');
     $('bannerText').textContent = (pend.length > 1 ? `(${pend.length}건) ` : '') + (pend[0].title || pend[0].text || '').slice(0, 140);
@@ -218,6 +220,41 @@ function renderChat(scroll) {
     box.scrollTop = box.scrollHeight;
     box.querySelectorAll('img').forEach(im => im.complete || im.addEventListener('load', () => { box.scrollTop = box.scrollHeight; }, {once: true}));
   }
+}
+
+// ---------- 방 공지(카카오톡처럼 방마다 1개): 서버 notice.json 을 3초 폴링으로 모든 탭에 반영 ----------
+// 접기는 방마다 localStorage 에 「접은 공지 id+고정 시각」으로 저장 → 새로 고정되면(같은 글을 다시 고정해도) 다시 펼쳐 보인다
+const NFKEY = 'agenttalk.noticeFold';
+let noticeFold = {};
+try { noticeFold = JSON.parse(localStorage.getItem(NFKEY) || '{}') || {}; } catch (e) { /* 저장값 깨짐: 기본값 */ }
+const isNotice = id => !!(S.room && S.room.notice && S.room.notice.id === id);
+function foldNotice(on) {
+  const n = S.room && S.room.notice; if (!n) return;
+  if (on) noticeFold[S.active] = n.id + '@' + n.ts; else delete noticeFold[S.active];
+  try { localStorage.setItem(NFKEY, JSON.stringify(noticeFold)); } catch (e) { /* 무시 */ }
+  renderNotice();
+}
+function renderNotice() {
+  const el = $('noticeBar'), n = S.active && S.room && S.room.notice;
+  $('msgs').classList.toggle('ntfold', !!n && noticeFold[S.active] === n.id + '@' + n.ts);
+  if (!n) { el.className = 'hidden'; el.innerHTML = ''; return; }
+  if (noticeFold[S.active] === n.id + '@' + n.ts) {
+    el.className = 'fold';
+    el.innerHTML = `<button class="nt-open" data-act="noticeUnfold" title="공지 펼치기" aria-label="공지 펼치기"><span aria-hidden="true">📢</span></button>`;
+    return;
+  }
+  const who = n.role === 'user' ? '나' : n.from || '?', by = n.by === 'user' ? '내가' : `${n.by}님이`;
+  el.className = ''; el.setAttribute('role', 'region'); el.setAttribute('aria-label', '방 공지');
+  el.innerHTML = `<span class="nt-ic" aria-hidden="true">📢</span><button class="nt-b" data-act="jump" data-id="${esc(n.id)}" title="눌러서 원본 메시지로 이동"><span class="nt-t">${esc(czMask(n.text))}</span><span class="nt-m">${esc(who)}의 글 · ${esc(by)} 고정 · ${esc(hm(n.ts))}</span></button>`
+    + `<span class="nt-act"><button class="x" data-act="noticeFold" title="공지 접기" aria-label="공지 접기">${icon('up')}</button><button class="nt-un" data-act="noticeClear" title="공지 해제">해제</button></span>`;
+}
+async function setNotice(id) { // 지금 공지인 글이면 해제, 아니면 그 글로 고정(있던 공지는 바뀜)
+  const key = S.active, cur = S.room && S.room.notice, off = !id || (cur && cur.id === id);
+  try {
+    await api(`/api/rooms/${enc(key)}/notice`, off ? {clear: true, id: cur ? cur.id : ''} : {id});
+    toast(off ? '공지를 해제했습니다.' : cur ? '공지를 바꿨습니다.' : '공지로 고정했습니다.');
+  } catch (e) { toast('공지 실패: ' + ({bad_notice: '공지로 고정할 수 없는 글입니다.', notice_changed: '그 사이 공지가 바뀌었습니다. 새 공지를 확인해 주세요.'}[e.message] || e.message)); }
+  if (S.active === key) { S.msgsSig = ''; loadMsgs(false); }
 }
 
 // ---------- 상단 Jira 드롭다운: Jira로 가기 · 상태 바꾸기(서버가 Jira REST transitions 호출) ----------
@@ -485,7 +522,7 @@ function msgHtml(m, g) {
   const id = esc(m.id);
   if (m.kind === 'stop') return `<div class="sys stopped" id="msg-${id}" data-act="jump" data-id="${esc(m.stopRef || '')}" title="클릭하여 원본 메시지로 이동">${icon('x')} 중단됨 · ${esc(hm(m.ts))}</div>`;
   if (m.role === 'system') return `<div class="sys" id="msg-${id}">${esc(m.text)}${docCards(m)}</div>`;
-  const repBtn = `<button class="rep" data-act="reply" data-id="${id}" title="이 메시지에 답장하기">${icon('reply')}답장</button>`;
+  const repBtn = `<span class="reps"><button class="rep" data-act="reply" data-id="${id}" title="이 메시지에 답장하기">${icon('reply')}답장</button>${isNotice(m.id) ? `<button class="rep on" data-act="notice" data-id="${id}" title="이 방 공지에서 내리기">${icon('pin')}공지 해제</button>` : `<button class="rep" data-act="notice" data-id="${id}" title="이 메시지를 방 공지로 고정(있던 공지는 바뀜)">${icon('pin')}공지</button>`}</span>`;
   const time = `<span class="time">${esc(hm(m.ts))}</span>`;
   if (m.role === 'user') {
     return `<div class="msg me" id="msg-${id}"><div class="col"><div class="tline">${'<div class="bubble b-user">' + quoteHtml(m) + richText(m.text) + imgsHtml(m) + filesHtml(m) + docCards(m) + '</div>'}<span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">${repBtn}${time}</span></div></div></div>`;
@@ -654,7 +691,7 @@ function jump(id) {
   let el = $('msg-' + id);
   if (!el && !S.showAll) { S.showAll = true; renderChat(false); el = $('msg-' + id); }
   if (!el) return toast('원본 메시지를 찾을 수 없습니다.');
-  el.scrollIntoView({behavior: 'smooth', block: 'center'});
+  el.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center'});
   el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
 }
 
@@ -1264,6 +1301,7 @@ document.addEventListener('click', e => {
     mback: () => mvBack('list'), mchat: () => mvBack('chat'), mdocs: () => setMv('md'), mtab: () => setMv(el.dataset.v),
     closeNotif: () => closeNotif(el.dataset.id),
     reply: () => startReply(el.dataset.id),
+    notice: () => setNotice(el.dataset.id), noticeClear: () => setNotice(null), noticeFold: () => foldNotice(true), noticeUnfold: () => foldNotice(false),
     cancelReply: () => { S.replyTo = null; renderReply(); saveDraft(); },
     jump: () => jump(el.dataset.id),
     dpage: () => dgPage(el.dataset.g, +el.dataset.d),

@@ -14,6 +14,8 @@
   at.py leave --room PROJ-1                        # 터미널 종료·에이전트 워크트리 삭제·방 보관
   at.py typing --room PROJ-1 --reply <글 id> [--name 이름] [--off]   # 「답장 입력중」 표시 켜기/끄기(watch·post 가 자동으로 함)
   at.py merge --into T-1204 [--title "…"] T-1204-1 T-1204-2   # 갈라진 같은 작업 방 합치기(옛 키는 별칭)
+  at.py pin --room WPN-x --msg <메시지 id> [--from 이름]   # 그 글을 방 공지로 고정(방마다 1개, 있던 공지는 바뀜)
+  at.py unpin --room WPN-x                        # 방 공지 해제
   at.py rooms                                     # 방 목록(요약)
   at.py master-rewatch [--dry-run]                # master 터미널에 「감시 다시 켜라」(화면 [감시 켜기]가 씀, 1분 연타 방지)
   at.py master-start                              # Orca 없이: master(총괄 비서)를 tmux 로 띄움
@@ -987,6 +989,10 @@ def merge(into, sources, title=None):
             for f in files:
                 if rel == "." and (f in ("room.json", "messages.jsonl", "read.json", ".typing.json") or f.startswith(".watch-")):
                     continue
+                if rel == "." and f == "notice.json":  # 방 공지는 1개: 합친 방에 공지가 없을 때만 첫 원본 방 공지를 가져온다
+                    if not os.path.exists(os.path.join(dst, f)):
+                        shutil.copy2(os.path.join(root, f), os.path.join(dst, f))
+                    continue
                 to_name = f
                 if rel == "." and f.startswith(".cursor-"):  # 옛 키 감시 커서는 옛 키 이름으로(감시 이름 name@옛키)
                     to_name = f + "@" + k
@@ -1096,6 +1102,12 @@ def main():
     g.add_argument("--into", required=True)
     g.add_argument("--title")
     g.add_argument("sources", nargs="+")
+    x = sp.add_parser("pin", help="글을 방 공지로 고정")
+    x.add_argument("--room", required=True)
+    x.add_argument("--msg", required=True)
+    x.add_argument("--from", dest="sender", default="agent")
+    x = sp.add_parser("unpin", help="방 공지 해제")
+    x.add_argument("--room", required=True)
     sp.add_parser("rooms")
     x = sp.add_parser("master-rewatch")
     x.add_argument("--dry-run", action="store_true", help="보내지 않고 찾은 master 터미널만 출력")
@@ -1153,6 +1165,18 @@ def main():
         with os.fdopen(fd, "w") as fh:
             fh.write(f"{code} {time.time() + 600} 0")
         print(code)
+    elif a.cmd in ("pin", "unpin"):
+        key = store.resolve(a.room)
+        if not store.KEY_RE.match(key) or not os.path.isdir(store.room_dir(key)):
+            sys.exit(f"방 없음: {key}")
+        if a.cmd == "unpin":
+            print("공지 해제" if store.clear_notice(key) else "공지 없음")
+        else:
+            try:
+                n = store.set_notice(key, a.msg, a.sender)
+            except ValueError:
+                sys.exit(f"고정할 수 없는 글: {a.msg}")
+            print("공지 고정:", n["id"], n["text"].split("\n")[0][:60])
     elif a.cmd == "rooms":
         for r in store.list_rooms():
             print(r["key"], r["title"], f"안읽음 {r['unread']}", f"결정 {len(r['pending'])}")
