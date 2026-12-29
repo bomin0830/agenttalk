@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store, at, tmux_agent, welcome, webpush
+import config, store, at, tmux_agent, welcome, webpush, sessions
 
 PORT = int(os.environ.get("AGENTTALK_PORT") or config.get("port", 4900))
 TLS_PORT = int(os.environ.get("AGENTTALK_TLS_PORT", str(PORT + 1)))  # https(브라우저 알림용). 같은 핸들러·같은 _gate
@@ -663,7 +663,10 @@ class H(BaseHTTPRequestHandler):
                                     "master": store.MASTER, "mode": "orca" if config.ORCA_ON else "tmux", "jiraSite": JIRA_SITE, "jiraTargets": JIRA_TARGETS,
                                     "docDirs": [d for d in (os.path.relpath(p, store.ROOT) for p in FILE_ROOTS) if not d.startswith(".")]})  # 글 속 경로 링크 대상
         if path == "/api/rooms":
-            return self._json(200, {"rooms": with_avatars(store.list_rooms()), "now": store.now().isoformat(timespec="seconds")})
+            rooms, sess = with_avatars(store.list_rooms()), sessions.room_sessions()  # sess: 그 방의 실제 켜진 세션·서브에이전트(5초 캐시)
+            for r in rooms:
+                r["sess"] = sess.get(r["key"], [])
+            return self._json(200, {"rooms": rooms, "now": store.now().isoformat(timespec="seconds"), "nowTs": int(time.time())})
         m = re.match(r"^/api/rooms/([^/]+)/(messages|docs)$", path)
         if m:
             key = urllib.parse.unquote(m.group(1))

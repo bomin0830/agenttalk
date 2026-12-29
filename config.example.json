@@ -10,6 +10,7 @@
   },
   "repos": [],
   "capture_dir": null,
+  "claude_projects_dir": null,
   "todo_dir": "docs/todo",
   "avatar_dir": null,
   "chatlog_dirs": {},

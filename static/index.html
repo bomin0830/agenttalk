@@ -101,7 +101,7 @@
    <div class="inrow">
     <textarea id="chatInput" rows="2" placeholder="에이전트에게 지시사항, 질문 답변을 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
     <div class="sendcol">
-     <button id="workBtn" data-act="openWork" title="지금 진행 중인 작업(에이전트·서브에이전트) 보기"><svg class="i"><use href="#i-clock"/></svg><span>진행</span><b id="workBadge" class="hidden"></b></button>
+     <button id="workBtn" data-act="openWork" title="이 방 세션과 실행 중인 서브에이전트 보기"><svg class="i"><use href="#i-clock"/></svg><span>진행</span><b id="workBadge" class="hidden"></b></button>
      <button id="sendBtn" class="acc" data-act="send"><svg class="i"><use href="#i-send"/></svg><span>전송</span></button>
     </div>
    </div>
@@ -187,9 +187,9 @@
 </div>
 <div id="workModal" class="modal hidden" data-act="closeWorkBg">
  <div class="mbox skbox" role="dialog" aria-modal="true" aria-labelledby="workTitle">
-  <div class="skh"><h3 id="workTitle">진행 중인 작업</h3><button class="x" data-act="closeWork" title="닫기 (ESC)"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="skh"><h3 id="workTitle">세션</h3><button class="x" data-act="closeWork" title="닫기 (ESC)"><svg class="i"><use href="#i-x"/></svg></button></div>
   <div id="workList"></div>
-  <p class="sknote">에이전트의 「진행」 보고, 답장 작성 중, 백그라운드 일(at.py work)을 모았습니다. 퍼센트는 에이전트가 알려 준 경우에만 보입니다. 누르면 그 방·글로 이동합니다.</p>
+  <p class="sknote">보고가 아니라 실제 상태입니다. 이 방 작업 폴더에서 켜져 있는 Claude 세션과, 그 세션이 지금 돌리는 서브에이전트·셸 명령을 5초마다 확인해 보여 줍니다.</p>
  </div>
 </div>
 <div id="toasts"></div>

@@ -191,6 +191,10 @@ a.lnk{color:inherit;text-decoration:underline}
 #workBtn b{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--accent);color:#fff;font-size:10px;line-height:16px;text-align:center}
 #workList{overflow-y:auto;min-height:0;flex:1;border:1px solid var(--border-color);border-radius:10px;margin-top:10px}
 #workList .empty{padding:24px 16px}
+#workList .wk-g{white-space:normal;line-height:1.5}#workList i{font-style:normal}
+.wk-sum{font-size:12px;padding:10px 12px;border-bottom:1px solid var(--border-color);color:var(--ink)}.wk-sum b{color:#1a8f4c}.wk-sum b.off{color:var(--muted)}
+.sdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#1a8f4c;margin-right:6px;vertical-align:1px}
+.wk.none{font-size:11px;color:var(--muted)}.wk.sh .ti{font-weight:500;color:var(--muted)}
 .wk-g{position:sticky;top:0;z-index:1;font-size:11px;font-weight:700;color:#4a353e;padding:6px 12px;background:var(--bg-sub);border-bottom:1px solid var(--border-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wk-g .k{color:var(--accent)}.wk-g .cur{font-weight:600;color:var(--muted);margin-left:4px}
 .wk{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;padding:8px 12px;-webkit-tap-highlight-color:transparent;border-bottom:1px solid var(--border-color)}.wk:last-child{border-bottom:0}

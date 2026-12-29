@@ -303,11 +303,9 @@ def clear_typing(key, mid=None):
     write_json(p, d)
 
 
-# ---- 진행 중인 일(화면 「진행」 버튼 모달) ------------------------------------------
-# 세 가지를 모은다. 모두 이미 읽은 데이터나 작은 JSON 하나라 LLM·무거운 계산 없음.
-#  1) 아직 안 끝난 「진행」 보고(같은 사람이 같은 일에 새 보고를 올리거나 사용자가 중단하면 끝, 24시간까지)
-#  2) 「답장 입력중」(watch 가 기록한 것)
-#  3) at.py work 로 등록한 백그라운드 일(master 의 서브에이전트 등): docs/rooms/.work.json, 24시간 지나면 빠짐
+# ---- master 가 등록한 백그라운드 일(화면 「진행」 세션 창 아래 「등록한 작업」) -------------------------
+# 실제 켜진 세션·서브에이전트는 sessions.py 가 ps·meta.json 으로 본다. 여기는 master 서브에이전트처럼 다른 방 일을
+# 대신 돌릴 때 그 방에도 보이게 at.py work 로 등록한 것: docs/rooms/.work.json, 24시간 지나면 빠짐
 LIVE_MAX = 24 * 3600
 WORK = os.path.join(ROOMS, ".work.json")
 
@@ -322,24 +320,6 @@ def _age(ts):
 def first_line(s, n=80):
     s = (str(s or "").strip().split("\n") or [""])[0].strip()
     return s[:n] + ("…" if len(s) > n else "")
-
-
-def live_reports(ms):
-    """fold() 목록에서 아직 진행 중인 「진행」 보고. 같은 사람이 같은 일(replyTo 같음, 한쪽에 replyTo 없으면 같은 일)에
-    새 보고(완료 등)를 올리거나 사용자가 그 일을 중단하면 끝. 다른 일의 완료 보고로는 끝나지 않는다."""
-    live, opened = set(), []
-    for m in ms:
-        for p in opened:
-            if p["id"] not in live:
-                continue
-            same = not p.get("replyTo") or not m.get("replyTo") or m.get("replyTo") == p.get("replyTo")
-            if (m.get("role") == "agent" and m["type"] == "REPORT" and m.get("from") == p.get("from") and same) or \
-               (m.get("kind") == "stop" and p.get("replyTo") and m.get("stopRef") == p.get("replyTo")):
-                live.discard(p["id"])
-        if m.get("role") == "agent" and m["type"] == "REPORT" and m.get("stage") == "진행" and not m.get("done") and _age(m.get("ts")) < LIVE_MAX:
-            live.add(m["id"])
-            opened.append(m)
-    return [p for p in opened if p["id"] in live]
 
 
 def work_items():
@@ -399,19 +379,15 @@ def _pct(v):
     return max(0, min(100, int(v)))
 
 
-def room_work(key, ms, works=None, typ=None):
-    """방 하나의 진행 중인 일 목록 [{kind, id, from, title, ts, pct?, msg?}] (오래된 것부터)."""
-    by = {m["id"]: m for m in ms}
-    out = [{"kind": "report", "id": m["id"], "from": m.get("from") or "agent", "title": first_line(m.get("text")) or "진행",
-            "ts": m["ts"], "msg": m["id"], **({"pct": _pct(m.get("progress"))} if _pct(m.get("progress")) is not None else {})}
-           for m in live_reports(ms)]
-    out += [{"kind": "typing", "id": "t" + t["id"], "from": t["agent"], "title": "답장 작성: " + (snippet(by[t["id"]], 60) if t["id"] in by else ""),
-             "ts": t["ts"], "msg": t["id"]} for t in (typing(key) if typ is None else typ)]
+def room_work(key, ms, works=None):
+    """방 하나에 등록된 백그라운드 일 [{id, from, title, ts, pct?, msg?}] (오래된 것부터). 사용자가 관련 글을 중단했으면 뺀다."""
+    by = {m["id"] for m in ms}
     stopped = {m.get("stopRef") for m in ms if m.get("kind") == "stop"}
+    out = []
     for wid, w in (work_items() if works is None else works).items():
         if w.get("room") != key or (w.get("reply") and w["reply"] in stopped):
             continue
-        x = {"kind": "work", "id": wid, "from": w.get("from") or "agent", "title": w.get("title") or "작업", "ts": w["ts"]}
+        x = {"id": wid, "from": w.get("from") or "agent", "title": w.get("title") or "작업", "ts": w["ts"]}
         if w.get("reply") in by:
             x["msg"] = w["reply"]
         if _pct(w.get("pct")) is not None:
@@ -459,7 +435,6 @@ def summary(key, works=None):
     pending = [m for m in ms if m["type"] == "DECISION" and m["status"] == "PENDING"]
     last = ms[-1] if ms else None
     unread = sum(1 for m in ms if m["id"] > read and m.get("role") != "user")
-    typ = typing(key)
     return {"key": key, "title": info.get("title", key), "fixed": bool(info.get("fixed")),
             "pinned": key in FIXED or bool(info.get("pinned")), "repos": info.get("repos", []),
             "jira": info.get("jira"), "agentState": (info.get("agent") or {}).get("state", "none"),
@@ -469,7 +444,7 @@ def summary(key, works=None):
             "preview": snippet(last) if last else "새 채팅방이 개설되었습니다.",
             "unread": unread, "pending": [{"id": m["id"], "title": re.sub(r"\s+", " ", m.get("title") or m.get("text") or "")[:80]} for m in pending],
             "agents": sorted({m.get("from") for m in ms if m.get("role") == "agent" and m.get("from")}),
-            "typing": [x["agent"] for x in typ], "work": room_work(key, ms, works, typ)}
+            "typing": [x["agent"] for x in typing(key)], "work": room_work(key, ms, works)}
 
 
 def list_rooms():

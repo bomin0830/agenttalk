@@ -184,6 +184,7 @@ Orca 모드에서 [+ 추가]에 티켓 키를 비우면 방을 만들지 않고 
 | `master_name` | `master` | 에이전트가 없는 방의 글을 받는 총괄 에이전트 이름 |
 | `fixed_rooms` | `_master`만 | 항상 있는 방. `title`, `owner`(답하는 에이전트), `worktree`(그 에이전트 폴더. 비우면 Orca: `root` / tmux: `<workspaces_dir>/master`), `own_watch`(true면 `watch --all`에서 뺌) |
 | `repos` | `[]` | Orca를 쓸 때 [+ 추가] 화면의 레포 목록(Orca 레포 목록을 못 읽으면 이 값). Orca 없이 쓰면 이 칸은 화면에 나오지 않는다 |
+| `claude_projects_dir` | `$CLAUDE_CONFIG_DIR/projects` → `~/.claude/projects` | 「진행」 세션 창이 서브에이전트 상태(`<세션>/subagents/*.meta.json`)를 읽는 Claude Code 대화 폴더 |
 | `capture_dir` | 없음(꺼짐) | [최근 캡처 첨부]가 읽는 폴더(예: `~/Desktop`). 비우면 이 버튼이 아무것도 첨부하지 않는다 |
 | `todo_dir` | `docs/todo` | 입력창에서 `/todo 내용`을 보내면 날짜별 `YYYY-MM-DD.md`에 `- [ ] 내용 (HH:mm)` 한 줄이 쌓이는 폴더(티켓 방이면 `[키] 내용`). master 방 MD 뷰어 맨 앞에 오늘 파일이 고정된다 |
 | `avatar_dir` | 없음 | 방 아바타 이미지 폴더 |
