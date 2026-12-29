@@ -1,9 +1,9 @@
-"""방별로 지금 실제로 켜져 있는 Claude 세션과, 세션마다 「지금 하는 일 한 줄 · 진행중 n%」 (LLM 없음).
+"""방별로 지금 실제로 켜져 있는 Claude 세션과, 방 카드 한 장 「지금 하는 일 한 줄 · 진행중 n%」 (LLM 없음).
 
 켜짐 판단(실제 상태): `ps` 한 번으로 claude 프로세스를, `lsof -d cwd` 한 번으로 그 작업 폴더를 찾아 방에 붙인다
 (room.json agent.worktree 와 같거나, 폴더 이름이 방 키).
-하는 일 한 줄(이미 있는 기록만): 방 에이전트 = 그 방 마지막 보고(store.summary 의 report), master = at.py work,
-티켓 폴더 세션(예: backend/T-1229-1) = events_dir/<레포>-<폴더>.log 마지막 줄(설정했을 때).
+방마다 카드 한 장(card): 방 에이전트 마지막 보고와 티켓 폴더 세션(예: backend/T-1229-1)의
+events_dir/<레포>-<폴더>.log 마지막 줄(설정했을 때) 중 가장 최근 것 한 줄 + 진행중 n%.
 세션 목록은 SCAN_TTL 초 동안 캐시(3초마다 오는 /api/rooms 가 매번 ps 를 돌리지 않게).
 """
 import os, re, subprocess, threading, time
@@ -142,28 +142,22 @@ def _log_now(label, d):
     return {"text": "", "pct": None, "st": "run", "ts": None, "stage": ""}
 
 
-def doing(r, s):
-    """세션 하나의 「지금 하는 일」 {text, pct, st: run|done|idle, ts, stage, src}. r = store.summary 결과.
-    진행 기록이 STALE 초 넘게 새로 없으면 세션은 켜져 있어도 「대기 중」으로 본다(예: 11일 전 줄을 「실행 중」으로 보이지 않게)."""
-    w = _doing(r, s)
-    if w["st"] == "run" and w["ts"] and time.time() - w["ts"] > STALE:
-        w["st"] = "idle"
-    return w
-
-
-def _doing(r, s):
-    if not s["main"]:
-        return dict(_log_now(s["label"], s["dir"]), src="board-events")
-    if r["key"] == "_master":
-        w = (r.get("work") or [])[-1:]  # 가장 최근에 등록한 일
-        return {"text": one_line(w[0]["title"]), "pct": w[0].get("pct"), "st": "run", "ts": _epoch(w[0]["ts"]), "stage": "", "src": "at.py work"} if w \
-            else {"text": "", "pct": None, "st": "idle", "ts": None, "stage": "", "src": "at.py work"}
+def card(r, sess):
+    """방 카드 하나 {text, pct, st: run|idle, ts, alive}. r = store.summary 결과, sess = 그 방의 켜진 세션 목록.
+    한 줄 = 방 에이전트 마지막 보고(단계 무관)와 그 방 레포 세션 board-events 마지막 줄 중 가장 최근 것.
+    진행중 = 켜진 세션이 있고, 가장 최근 기록이 STALE 초 안이고, 그 기록이 완료가 아닐 때. % = 마지막 보고가 완료가 아니면 그 보고의 %."""
     rep = r.get("report")
-    if not rep:
-        return {"text": "", "pct": None, "st": "idle", "ts": None, "stage": "", "src": "방 보고"}
-    if rep["done"]:  # 마지막 보고가 완료면 대기 중(그 보고 시각부터)
-        return {"text": "", "pct": None, "st": "idle", "ts": _epoch(rep["ts"]), "stage": "", "src": "방 보고"}
-    return {"text": one_line(rep["text"]), "pct": rep.get("pct"), "st": "run", "ts": _epoch(rep["ts"]), "stage": rep.get("stage") or "", "src": "방 보고"}
+    items = [{"text": one_line(rep["text"]), "ts": _epoch(rep["ts"]), "done": rep["done"]}] if rep else []
+    for s in sess:
+        if not s["main"]:
+            w = _log_now(s["label"], s["dir"])
+            if w["ts"]:
+                items.append({"text": w["text"], "ts": w["ts"], "done": w["st"] == "done"})
+    items = [x for x in items if x["ts"]]
+    top = max(items, key=lambda x: x["ts"]) if items else None
+    run = bool(sess and top and not top["done"] and time.time() - top["ts"] <= STALE)
+    return {"text": top["text"] if top else "", "ts": top["ts"] if top else None, "st": "run" if run else "idle",
+            "pct": rep.get("pct") if run and rep and not rep["done"] else None, "alive": len(sess)}
 
 
 def _scan():

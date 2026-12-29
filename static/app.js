@@ -192,7 +192,7 @@ function renderChat(scroll) {
   const agents = [...new Set(S.msgs.filter(m => m.role === 'agent').map(m => m.from))];
   head.innerHTML = `<div class="ch-l"><button class="ghost mob" data-act="mback" title="목록으로">←</button><div class="ch-av ${pend.length ? 'dec' : ''} ${r.avatar ? 'hasimg' : ''}">${r.avatar ? avImg(r) : esc(avText(Object.assign({}, r, {title: room.title, key: room.key, fixed: room.fixed})))}</div>
    <div class="ch-t"><h2>${room.fixed ? '' : `<span class="acc-t">[${esc(room.key)}]</span> `}${esc(room.title)}</h2><p>● ${esc(agentLabel(room))}${agents.length ? ' · 참여: ' + esc(agents.slice(-5).join(', ')) : ''}${room.repos && room.repos.length ? ' · 레포: ' + esc(room.repos.join(', ')) : ''}</p></div></div>
-   <div class="ch-r"><button id="workChip" class="${$('workPop').classList.contains('hidden') ? '' : 'open'}" data-act="toggleWork" title="이 방 세션이 지금 하는 일">${chipHtml()}</button><button class="ghost mob" data-act="mdocs" title="문서 보기">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="이 방 대화 검색">${icon('search')}<span>검색</span></button>
+   <div class="ch-r"><button id="workChip" class="${$('workPop').classList.contains('hidden') ? '' : 'open'}" data-act="toggleWork" title="지금 하는 일">${chipHtml()}</button><button class="ghost mob" data-act="mdocs" title="문서 보기">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="이 방 대화 검색">${icon('search')}<span>검색</span></button>
    ${room.fixed ? '' : `<button class="ghost" data-act="pin" data-k="${esc(room.key)}" title="왼쪽 목록 「고정 방」에 고정하거나 해제">${icon('pin')}<span>${r.pinned ? '고정 해제' : '고정'}</span></button>`}
    ${room.jira && S.cfg.jiraSite ? jiraHtml(room.jira) : ''}
    ${stalled(room) ? `<button class="ghost" data-act="launch" title="에이전트 창이 꺼져 있습니다. 같은 폴더에서 다시 띄웁니다">${icon('play')}<span>멈춤 — 다시 띄우기</span></button>` : ''}
@@ -491,8 +491,8 @@ function quoteHtml(m) {
   const q = m.quote;
   return `<div class="quote" data-act="jump" data-id="${esc(q.id)}" title="클릭하여 원본 메시지로 이동">${q.image ? `<img src="${esc(imgSrc(m, q.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} ${esc(q.role === 'user' ? '나' : q.from)}에게 답장</div><div class="qt">${esc(q.text)}</div></div></div>`;
 }
-// ---------- 헤더 「● 진행 중 N」 칩 → 활성 세션 팝오버: 지금 방의 실제 켜진 세션마다 「지금 하는 일 한 줄 · 진행중 n%」 ----------
-// 데이터는 /api/rooms 의 방별 sess(서버가 ps 로 켜진 세션을 5초마다 확인, 한 줄은 마지막 보고·board-events·at.py work)
+// ---------- 헤더 「● 진행 중」 칩 → 방 카드 팝오버: 방마다 카드 한 장 「지금 하는 일 한 줄 · 진행중 n%」 ----------
+// 데이터는 /api/rooms 의 방별 card(서버가 ps 로 켜진 세션을 5초마다 확인, 한 줄은 방 마지막 보고·레포 board-events 중 최근 것)
 function elapsed(ms) {
   const min = Math.floor(Math.max(0, Date.now() - ms) / 60e3);
   if (min < 1) return '방금';
@@ -502,40 +502,33 @@ function elapsed(ms) {
 }
 const tAgo = (t, run) => { const e = elapsed((t - (S.tsOff || 0)) * 1e3); return e === '방금' ? '방금' : e + (run ? '째' : ' 전'); }; // 서버 초 기준(폰 시계가 달라도 맞게)
 const curRoom = () => S.rooms.find(r => r.key === S.active);
-const runCount = r => (r && r.sess || []).filter(s => s.now && s.now.st === 'run').length;
-const WP_ST = {run: '실행 중', idle: '대기 중', done: '완료'};
-const STAGES = ['기획', '구현', '테스트', '리뷰', '개발 배포', '운영 배포'];
+const runRooms = () => S.rooms.filter(r => r.key !== '_master' && r.card && r.card.st === 'run');
 function chipHtml() {
-  const n = runCount(curRoom());
-  return `<span class="wdot ${n ? '' : 'off'}"></span><span class="lb">진행 중</span> ${n}<span class="car">${$('workPop').classList.contains('hidden') ? '▼' : '▲'}</span>`;
+  const r = curRoom(), car = `<span class="car">${$('workPop').classList.contains('hidden') ? '▼' : '▲'}</span>`;
+  if (r && r.key === '_master') { const n = runRooms().length + (r.work || []).length; return `<span class="wdot ${n ? '' : 'off'}"></span><span class="lb">진행 중</span> ${n}${car}`; }
+  const on = !!(r && r.card && r.card.st === 'run');
+  return `<span class="wdot ${on ? '' : 'off'}"></span>${on ? '진행 중' : '대기 중'}${car}`;
 }
 function renderWorkBtn() { const c = $('workChip'); if (c) { c.innerHTML = chipHtml(); c.classList.toggle('open', !$('workPop').classList.contains('hidden')); } }
-function wpTime(w) { return w.ts ? `<span class="wp-t" data-t="${w.ts}" data-run="${w.st === 'run' ? 1 : ''}">${tAgo(w.ts, w.st === 'run')}</span>` : ''; }
-function wpDoing(w, badge) { // badge: 위 줄에 상태 배지가 있으면 대기·완료 글자는 다시 붙이지 않는다
-  const pct = w.st === 'run' && w.pct != null ? Math.max(0, Math.min(100, +w.pct)) : null;
-  const t = w.text ? esc(czMask(w.text)) : '', tail = w.st === 'run' ? `진행중${pct != null ? ` ${pct}%` : ''}` : badge ? '' : WP_ST[w.st];
-  return t ? `<div class="wp-d">${t}${tail ? ` · <span class="pct">${tail}</span>` : ''}</div>` : tail ? `<div class="wp-d none">${tail}</div>` : '';
+function wpCard(name, w, k) { // 방 카드 한 장: 이름 · N분째 / 한 줄 · 진행중 n%(모르면 % 없음)
+  const run = w.st === 'run', pct = run && w.pct != null ? ` ${Math.max(0, Math.min(100, +w.pct))}%` : '';
+  const tail = run ? `진행중${pct}` : '대기 중', t = w.text ? esc(czMask(w.text)) : '';
+  const time = w.ts ? `<span class="wp-t" data-t="${w.ts}" data-run="${run ? 1 : ''}">${tAgo(w.ts, run)}</span>` : '';
+  return `<div class="wp-c${k ? ' go' : ''}"${k ? ` data-act="wpOpen" data-k="${esc(k)}" title="이 방 열기"` : ''}><div class="wp-r"><span class="wdot ${run ? '' : 'off'}"></span><span class="wp-n">${esc(name)}</span>${time}</div>
+    <div class="wp-d${t ? '' : ' none'}">${t ? `${t} · ` : ''}<span class="pct">${tail}</span></div></div>`;
 }
 function renderWork(force) {
   if ($('workPop').classList.contains('hidden')) return;
-  const r = curRoom();
-  const sig = JSON.stringify([S.active, r && r.agentState, r && r.sess, r && r.work]);
+  const r = curRoom(), master = r && r.key === '_master', rr = master ? runRooms() : [];
+  const sig = JSON.stringify(master ? [S.active, rr.map(x => [x.key, x.card]), r.work] : [S.active, r && r.card]);
   if (!force && sig === WK_SIG) return;
   WK_SIG = sig;
-  $('workTitle').textContent = r ? `${r.fixed ? r.title : r.key} — 활성 세션` : '활성 세션';
+  $('workTitle').textContent = !r ? '진행 상황' : master ? `진행 중 (${rr.length + (r.work || []).length})` : `${r.fixed ? r.title : r.key} — 진행 상황`;
   if (!r) { $('workList').innerHTML = ''; return; }
-  const sess = r.sess || [], me = sess.find(s => s.main), subs = sess.filter(s => !s.main);
-  const meName = r.key === '_master' ? 'master' : r.key;
-  const top = me ? `<div class="wp-c me"><div class="wp-r"><span class="wdot"></span><span class="wp-n">${esc(meName)}</span><span class="wp-tag">${esc(me.now.src)}</span>${wpTime(me.now)}</div>${wpDoing(me.now)}</div>`
-    : `<div class="wp-c me"><div class="wp-r"><span class="wdot off"></span><span class="wp-n">${esc(meName)}</span><span class="wp-tag">꺼짐</span></div><div class="wp-d none">${r.agentState === 'none' ? '이 방에는 에이전트 세션이 없어요' : '켜진 세션을 찾지 못했어요'}</div></div>`;
-  $('workList').innerHTML = top + (subs.length ? `<div class="wp-s">하위 세션 (${subs.length})</div>` + subs.map(s => {
-    const w = s.now, sg = STAGES.find(x => x.replace(/ /g, '') === (w.stage || '').replace(/ /g, '')), stg = sg ? ` (${sg} 단계)` : '';
-    return `<div class="wp-c"><div class="wp-r"><span class="wp-n">${esc(s.label)}/${esc(s.dir)}${esc(stg)}</span>${wpTime(w)}</div>
-      <div class="wp-r"><span class="wp-b ${w.st}">${WP_ST[w.st]}</span><span class="wp-k">워크스페이스 세션</span></div>${wpDoing(w, true)}</div>`;
-  }).join('') : '') + (r.key !== '_master' && (r.work || []).length ? `<div class="wp-s">등록한 작업 (${r.work.length})</div>` + r.work.map(x => {
-    const t = Math.floor(new Date(x.ts) / 1e3), w = {st: 'run', ts: t, text: x.title, pct: x.pct};
-    return `<div class="wp-c"><div class="wp-r"><span class="wp-n">${esc(x.from)}</span>${wpTime(w)}</div><div class="wp-r"><span class="wp-b run">실행 중</span><span class="wp-k">at.py work</span></div>${wpDoing(w, true)}</div>`;
-  }).join('') : '');
+  if (!master) { $('workList').innerHTML = wpCard(r.fixed ? r.title : r.key, r.card || {st: 'idle'}); return; }
+  const works = (r.work || []).map(x => wpCard(`${x.from} · at.py work`, {st: 'run', ts: Math.floor(new Date(x.ts) / 1e3), text: x.title, pct: x.pct}));
+  $('workList').innerHTML = rr.map(x => wpCard(x.fixed ? x.title : x.key, x.card, x.key)).join('') + works.join('')
+    || '<div class="wp-d none">지금 진행 중인 방이 없어요</div>';
 }
 let WK_SIG = '';
 function placeWork() { // 칩 바로 아래(오른쪽 끝 맞춤). 좁으면 화면 폭에 맞춘 시트처럼
@@ -1328,6 +1321,7 @@ document.addEventListener('click', e => {
     toggle: () => { const opening = el.dataset.p === 'md' && !state.md.open; togglePanel(el.dataset.p); if (opening && state.md.open) showPinnedTodo(); },
     filter: () => { S.filter = el.dataset.f; document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b === el)); renderList(); },
     select: () => { setMv('chat'); selectRoom(el.dataset.k); },
+    wpOpen: () => { closeWork(); setMv('chat'); selectRoom(el.dataset.k); },
     notifOn: () => notifOn(),
     openNotif: () => { closeNotif(el.dataset.id); setMv('chat'); selectRoom(el.dataset.k); },
     mback: () => mvBack('list'), mchat: () => mvBack('chat'), mdocs: () => setMv('md'), mtab: () => setMv(el.dataset.v),
