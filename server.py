@@ -2,7 +2,7 @@
 """AgentTalk 로컬 서버 (LLM 없음. 0.0.0.0 바인드지만 loopback·Tailscale 만 허용, Tailscale·터널은 토큰 필요). 원본은 docs/rooms/<키>/messages.jsonl.
 설정: config.json(README.md 참고). 환경변수: AGENTTALK_PORT(config port 보다 우선), AGENTTALK_ROOMS(시험용 방 폴더), AGENTTALK_CONFIG(설정 파일 경로), AGENTTALK_TODO_DIR(시험용 TODO 폴더)
 """
-import base64, glob, hmac, ipaddress, json, mimetypes, os, re, secrets, subprocess, sys, threading, time, urllib.parse
+import base64, glob, hmac, ipaddress, json, mimetypes, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.parse
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -70,6 +70,84 @@ JIRA_SITE = config.JIRA_SITE  # 예: https://<사이트>.atlassian.net (jira.env
 # 화면 항목 → Jira 워크플로 목표 상태 id(config jira.transitions, 빈 값이면 그 항목 끔)
 JIRA_TARGETS = {k: str(v) for k, v in config.JIRA_TARGETS.items() if v}
 JIRA_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
+# 음성 입력(/api/transcribe): 맥 안에서만 받아쓰기(whisper.cpp, Metal). 소리는 맥 밖으로 나가지 않음. 모델은 models/(gitignore)
+# 설치: brew install whisper-cpp ffmpeg, 모델은 huggingface ggerganov/whisper.cpp 의 ggml-large-v3-turbo-q5_0.bin 을 models/ 에
+# 모델을 띄워 둔 whisper-server(127.0.0.1 전용)를 처음 쓸 때 켜고, 30분 안 쓰면 끈다(켜 두면 약 740MB). 매번 새로 띄우면 가끔 20초 걸림
+WHISPER_BIN = os.environ.get("AGENTTALK_WHISPER_BIN") or shutil.which("whisper-server") or "/opt/homebrew/bin/whisper-server"
+FFMPEG_BIN = os.environ.get("AGENTTALK_FFMPEG_BIN") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+WHISPER_MODEL = os.environ.get("AGENTTALK_WHISPER_MODEL", os.path.join(HERE, "models", "ggml-large-v3-turbo-q5_0.bin"))
+WHISPER_PROMPT = config.get("whisper_prompt", "PR, 머지, develop, main")  # 업무 낱말을 먼저 알려 줘 알아듣기 좋게(config.json 의 whisper_prompt)
+STT_PORT, STT_IDLE = PORT + 19, 30 * 60
+MAX_AUDIO = 25 * 1024 * 1024
+_stt = {"p": None, "last": 0.0}
+_stt_lock = threading.Lock()  # GPU 를 한 번에 하나만 씀(whisper-server 켜고 끄기도 이 잠금 안에서)
+
+
+def _stt_post(wav):
+    """켜진 whisper-server 에 wav 를 보내 글을 받음. (상태, 글): 연결 거부면 상태 0(아직 안 켜짐), 그 밖의 curl 실패는 -1, 글은 실패면 None."""
+    r = subprocess.run([shutil.which("curl") or "/usr/bin/curl", "-s", "--max-time", "300", "-o", "-", "-w", "\n%{http_code}", f"http://127.0.0.1:{STT_PORT}/inference",
+                        "-F", f"file=@{wav}", "-F", "language=ko", "-F", "response_format=json", "--form-string", f"prompt={WHISPER_PROMPT}"],
+                       capture_output=True, text=True, timeout=310)
+    out, _, code = r.stdout.rpartition("\n")
+    code = (int(code) if code.isdigit() else -1) if r.returncode == 0 else 0 if r.returncode == 7 else -1  # 7 = 연결 거부(안 켜짐), -1 = 그 밖의 실패
+    if code != 200:
+        return code, None
+    try:
+        return code, str(json.loads(out).get("text") or "")
+    except ValueError:
+        return code, None
+
+
+def _stt_idle_loop():
+    while True:
+        time.sleep(60)
+        with _stt_lock:
+            p = _stt["p"]
+            if p and p.poll() is None and time.time() - _stt["last"] > STT_IDLE:
+                p.terminate()
+                _stt["p"] = None
+
+
+def transcribe(data):
+    """녹음(webm·mp4 등 아무 형식) → 한국어 글. 실패하면 ValueError(code)."""
+    import tempfile
+    if not (os.path.isfile(WHISPER_BIN) and os.path.isfile(FFMPEG_BIN) and os.path.isfile(WHISPER_MODEL)):
+        raise ValueError("stt_unavailable")
+    with tempfile.TemporaryDirectory(prefix="agenttalk-stt-") as d:
+        src, wav = os.path.join(d, "in.audio"), os.path.join(d, "in.wav")
+        with open(src, "wb") as f:
+            f.write(data)
+        r = subprocess.run([FFMPEG_BIN, "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file", "-i", src, "-t", "600", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav],
+                           capture_output=True, timeout=60)
+        if r.returncode != 0 or not os.path.isfile(wav) or os.path.getsize(wav) < 1000:
+            raise ValueError("bad_audio")
+        if not _stt_lock.acquire(timeout=120):
+            raise ValueError("stt_busy")
+        try:
+            _stt["last"] = time.time()
+            code, text = _stt_post(wav)  # 이미 켜져 있으면(이 서버가 켠 것 또는 남은 것) 바로
+            if code in (0, 503):  # 안 켜졌거나 모델을 올리는 중일 때만 켜고 기다림(그 밖의 HTTP 오류는 다시 보내지 않음)
+                if not (_stt["p"] and _stt["p"].poll() is None):
+                    _stt["p"] = subprocess.Popen([WHISPER_BIN, "-m", WHISPER_MODEL, "-l", "ko", "--host", "127.0.0.1", "--port", str(STT_PORT)],
+                                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if not any(t.name == "stt-idle" for t in threading.enumerate()):
+                        threading.Thread(target=_stt_idle_loop, name="stt-idle", daemon=True).start()
+                for _ in range(120):  # 모델 올리는 동안 기다림(보통 몇 초)
+                    time.sleep(0.5)
+                    if _stt["p"].poll() is not None:
+                        break
+                    code, text = _stt_post(wav)
+                    if code not in (0, 503):
+                        break
+            _stt["last"] = time.time()
+        finally:
+            _stt_lock.release()
+        if text is None:
+            raise ValueError("stt_failed")
+        text = " ".join(l.strip() for l in text.splitlines() if l.strip())
+        if not text:
+            raise ValueError("no_speech")
+        return text
 
 
 def phone_token():
@@ -830,6 +908,21 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "key": key, "existed": True})
             at.create_room(title, key, repos, agent="request")  # 에이전트는 master 가 at.py launch 로(화면은 요청만)
             return self._json(200, {"ok": True, "key": key, "requested": True})
+        if path == "/api/transcribe":  # 음성 입력: {audio: base64} → {text}. 글은 화면이 입력창에 넣기만 함(자동 전송 없음)
+            try:
+                data = base64.b64decode(body.get("audio") or "", validate=True)
+            except Exception:
+                return self._json(400, {"code": "bad_audio"})
+            if not data:
+                return self._json(400, {"code": "bad_audio"})
+            if len(data) > MAX_AUDIO:
+                return self._json(400, {"code": "audio_too_big"})
+            try:
+                return self._json(200, {"ok": True, "text": transcribe(data)})
+            except subprocess.TimeoutExpired:
+                return self._json(500, {"code": "stt_failed"})
+            except ValueError as e:
+                return self._json({"stt_unavailable": 503, "stt_busy": 503, "stt_failed": 500}.get(str(e), 400), {"code": str(e)})
         if path == "/api/todo":
             return self._json(200, dict(ok=True, **add_todo(body.get("text"), body.get("room"))))
         if path == "/api/doc/toggle":
@@ -1070,6 +1163,14 @@ if __name__ == "__main__":
     bad = [f"{n} 폴더 {got}" for n, (got, want) in real.items() if rp(got) != rp(want)]
     if PORT == int(config.get("port", 4900)) and bad:
         sys.exit("AgentTalk 시작 거부: 실제 포트는 config 폴더로만 켭니다 — " + ", ".join(bad) + ". 시험은 다른 AGENTTALK_PORT 로 띄우세요.")
+    import signal
+
+    def _bye(*_):  # stop.sh(SIGTERM) 때 띄워 둔 whisper-server 도 같이 끔(남으면 약 740MB 차지)
+        _stt_lock.acquire(timeout=1)  # 막 띄우는 중이면 잠깐 기다렸다 같이 끔
+        if _stt["p"] and _stt["p"].poll() is None:
+            _stt["p"].terminate()
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, _bye)
     os.makedirs(store.ROOMS, exist_ok=True)
     for k, t in store.FIXED.items():
         store.ensure_room(k, t)

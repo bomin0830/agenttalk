@@ -789,6 +789,63 @@ async function send() {
   sending = false;
 }
 
+// ---------- 음성 입력: 누르면 녹음, 다시 누르면 멈춤 → 맥(/api/transcribe)에서 받아쓰기 → 입력창 커서 자리에 넣기(자동 전송 없음) ----------
+const REC = {mr: null, chunks: [], t0: 0, timer: null, busy: false, starting: false};
+const REC_MAX = 5 * 60 * 1000; // 5분 넘으면 저절로 멈춤
+function micUi() {
+  const b = $('micBtn'), rec = !!REC.mr;
+  b.classList.toggle('rec', rec); b.classList.toggle('busy', REC.busy);
+  const s = Math.floor((Date.now() - REC.t0) / 1000);
+  $('micLabel').textContent = rec ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} 멈춤` : REC.busy ? '변환 중…' : '음성';
+  if (rec && Date.now() - REC.t0 > REC_MAX) REC.mr.stop();
+}
+async function toggleMic() {
+  if (REC.busy || REC.starting) return; // 권한 창 뜬 사이 연타해도 녹음기는 하나만
+  if (REC.mr) return REC.mr.stop();
+  if (!window.isSecureContext) return toast('이 주소(http)에서는 폰 마이크를 쓸 수 없어요. https 주소로 열어 주세요.');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return toast('이 브라우저는 녹음을 지원하지 않아요.');
+  let stream;
+  REC.starting = true;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch (e) { REC.starting = false; return toast({NotAllowedError: '마이크 권한이 필요해요. 브라우저 설정에서 마이크를 허용해 주세요.', SecurityError: '마이크 권한이 필요해요. 브라우저 설정에서 마이크를 허용해 주세요.', NotFoundError: '마이크를 찾지 못했어요.'}[e.name] || '마이크를 켜지 못했어요: ' + e.name); }
+  const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  let mr;
+  try { mr = new MediaRecorder(stream, mime ? {mimeType: mime} : undefined); }
+  catch (e) { REC.starting = false; stream.getTracks().forEach(t => t.stop()); return toast('녹음을 시작하지 못했어요.'); }
+  REC.starting = false; REC.mr = mr; REC.chunks = []; REC.t0 = Date.now(); REC.key = S.active; // 글은 녹음을 시작한 방에 넣음
+  mr.ondataavailable = e => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+  mr.onstop = () => {
+    stream.getTracks().forEach(t => t.stop()); clearInterval(REC.timer); REC.mr = null;
+    transcribeBlob(new Blob(REC.chunks, {type: mr.mimeType || mime || 'audio/webm'}), REC.key);
+  };
+  mr.start(1000);
+  REC.timer = setInterval(micUi, 250); micUi();
+}
+async function transcribeBlob(blob, key) {
+  if (!blob.size) { micUi(); return toast('녹음된 소리가 없어요.'); }
+  REC.busy = true; micUi();
+  try {
+    const data = await new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(',')[1] || ''); rd.onerror = no; rd.readAsDataURL(blob); });
+    const j = await api('/api/transcribe', {audio: data, mime: blob.type});
+    if (S.active !== key) { // 녹음·변환하는 사이 방을 옮겼으면 녹음한 방의 초안에 넣음
+      const d = readDraft(key) || {};
+      drafts[key] = Object.assign({}, d, {text: (d.text ? d.text.replace(/\s*$/, ' ') : '') + j.text});
+      try { localStorage.setItem(DKEY(key), JSON.stringify(drafts[key])); } catch (e2) { /* 저장 공간 부족: 메모리에만 */ }
+      toast('받아쓴 글을 녹음한 방의 입력창에 넣어 두었어요.');
+    } else {
+      const inp = $('chatInput'), a = inp.selectionStart ?? inp.value.length, b = inp.selectionEnd ?? a;
+      const pre = inp.value.slice(0, a), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + j.text;
+      inp.value = pre + ins + inp.value.slice(b);
+      inp.focus(); inp.setSelectionRange(a + ins.length, a + ins.length);
+      saveDraft();
+    }
+  } catch (e) {
+    toast({no_speech: '말소리를 알아듣지 못했어요. 다시 말해 주세요.', bad_audio: '녹음 파일을 읽지 못했어요.', audio_too_big: '녹음이 너무 길어요(25MB까지).',
+      stt_unavailable: '맥에 받아쓰기 엔진(whisper)이 준비되지 않았어요.', stt_busy: '다른 받아쓰기가 끝나길 기다리다 멈췄어요. 다시 눌러 주세요.', bad_size: '녹음이 너무 길어요.'}[e.message] || '받아쓰기 실패: ' + e.message);
+  }
+  REC.busy = false; micUi();
+}
+
 async function addTodo(key, text) {
   if (!text) return toast('「/todo 내용」처럼 내용을 함께 적어 주세요.');
   sending = true;
@@ -1349,7 +1406,7 @@ document.addEventListener('click', e => {
     rmFile: () => { S.files.splice(+el.dataset.i, 1); renderImgs(); saveDraft(); },
     openSearch, closeSearch: () => closeSearch(true), sPrev: () => stepHit(-1), sNext: () => stepHit(1),
     closeMdSearch, mPrev: () => mdStep(-1), mNext: () => mdStep(1),
-    latestShot, send,
+    latestShot, send, mic: toggleMic,
     openSkills, closeSkills, pickSkill: () => pickSkill(el.dataset.n), slashPick: () => slashPick(el.dataset.n),
     closeSkillsBg: () => { if (e.target === el) closeSkills(); },
     toggleWork, closeWork,

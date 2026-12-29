@@ -181,6 +181,8 @@ a.lnk{color:inherit;text-decoration:underline}
 .tools .tip{margin-left:auto;font-size:11px;color:#8d7165}
 .inrow{display:flex;gap:8px;align-items:flex-end}
 #chatInput{flex:1;resize:none;border:1px solid var(--border-color);border-radius:12px;background:#fff;padding:10px 14px;font-size:13px;outline:none;user-select:text}
+#micBtn{height:62px;min-width:62px;padding:0 12px;border-radius:12px;border:1px solid var(--border-color);background:#fff;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#4a353e;font-variant-numeric:tabular-nums}
+#micBtn:hover{border-color:var(--accent);color:var(--accent)}#micBtn.rec{background:#d93025;border-color:#d93025;color:#fff}#micBtn.busy{opacity:.6;cursor:progress}
 #sendBtn{height:62px;padding:0 20px;border-radius:12px;font-weight:700;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 /* 헤더 「● 진행 중 N」 칩 + 아래로 펼치는 활성 세션 팝오버 */
 #workChip{font-size:11px;padding:4px 10px;border-radius:999px;border:1px solid var(--border-color);background:#fff;color:#4a353e;display:flex;gap:5px;align-items:center;font-weight:600;white-space:nowrap}
