@@ -116,14 +116,23 @@ TOPIC_MAX = 40
 
 
 def topic(s, n=TOPIC_MAX):
-    """보고 글 → 「지금 하는 일」 주제: 첫 줄에서 머리(「[…] 워크스페이스 —」·「[…]」)를 빼고 「—」 앞만(없으면 첫 문장), n 자.
+    """보고 글 → 「지금 하는 일」 주제: 첫 줄에서 머리(「[…] 워크스페이스 —」·날짜 「[12-29 …]」)를 빼고,
+    「[제목]」·「「제목」」 으로 시작하면 그 제목, 아니면 「—」 앞만(없으면 첫 문장), n 자.
     「이어서 ○○ 시작」 은 「○○」 만. 대화·답장 꼬리는 쓰지 않는다."""
     s = next((l.strip() for l in str(s or "").splitlines() if l.strip()), "")
     if s.startswith("[") and " — " in s and "]" in s.split(" — ", 1)[0]:
         head, rest = s.split(" — ", 1)
         if re.match(r"^\[[^\]]*\]\s*[\w.\-]+(?:\s*/\s*[\w.\-]+)*$", head):  # 「[12-29 KST] backend/PROJ-1 — …」 머리
             s = rest
-    s = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", s)  # 「[12-29 추가 반영]」
+    s = re.sub(r"^(?:\[\s*\d{1,2}-\d{1,2}\b[^\]]*\]\s*)+", "", s)  # 「[12-29 추가 반영]」 날짜 머리
+    m = re.match(r"^(?:\[([^\]]+)\]|「([^」]+)」)\s*", s)  # 「[알림 안 온 원인] 환경 탓 — …」 → 괄호 안 제목
+    if m:
+        g = (m.group(1) or m.group(2)).strip()
+        tag = " " not in g or re.match(r"^(?:[A-Z][A-Z0-9]*-\d+|PR\s*#?\d+)\b", g)  # 「[PROJ-12]」「[PR #12]」「[완료]」 꼬리표 → 떼고 본문
+        if not tag:
+            s = g
+        elif s.startswith("["):
+            s = s[m.end():]
     s = re.split(r"\s*—\s*", s, 1)[0]
     s = re.split(r"(?<=[.!?。])\s|[.!?。]$", s, 1)[0]
     s = re.sub(r"\s*\(\d{1,3}%\)", "", s).strip().rstrip(":：,·.!?。").strip()
@@ -132,9 +141,29 @@ def topic(s, n=TOPIC_MAX):
     return s[:n].rstrip() + ("…" if len(s) > n else "")
 
 
+# 하는 일이 아니라 결과·판정인 주제(「환경 탓」「테스트 통과」「… 원인」) — 「중」 을 붙이지 않는다
+VERDICT = re.compile(r"(?:끝|끝남|끝냄|완료|탓|통과|실패|원인|결과|성공|막힘|없음|아님|있음|맞음|됨|함|켬|"
+                     r"했습니다|됐습니다|었습니다|았습니다|합니다|입니다|습니다|했음|됐음)$")
+
+
 def _doing(t):
-    """주제 → 「… 중」(이미 「중」 으로 끝나면 그대로)."""
-    return t if not t or t.endswith("중") else t + " 중"
+    """주제 → 「… 중」(이미 「중」 으로 끝나면 그대로). 결과·판정 말(「환경 탓」「… 원인」)이면 하는 일이 아니므로 「진행 중」."""
+    t = (t or "").rstrip()
+    if not t or t.endswith("중"):
+        return t
+    return "진행 중" if VERDICT.search(re.sub(r"\s*\([^()]*\)$", "", t.rstrip("…"))) else t + " 중"
+
+
+def _activity(top, reps, t0):
+    """보고 대신 쓰는 한 줄 = 하는 일. 보고 단계(진행·완료 빼고)가 있으면 「<단계> 중」 — 보고 내용(발견·결과)은 쓰지 않는다.
+    단계가 테스트이고 6시간 안 테스트 보고가 실기기(device-test 세션·「실기기」)면 「실기기 테스트 중」. 단계가 없으면 주제 + 「중」."""
+    st = top.get("stage") or ""
+    if st and st not in ("진행", "완료"):
+        if st == "테스트" and any(x["stage"] == "테스트" and t0 - x["ts"] <= STALE and ("device-test" in str(x["from"]) or "실기기" in x["text"])
+                                for x in reps) or (st == "테스트" and "device-test" in str(top.get("from"))):
+            return "실기기 테스트 중"
+        return st + " 중"
+    return _doing(top["text"])
 
 
 def _log_now(label, d):
@@ -153,7 +182,7 @@ def _log_now(label, d):
         body = " | ".join(p[4:-1]) if len(p) > 5 else p[4]
         m = re.search(r"\((\d{1,3})%\)", body)
         done = "완료" in (p[1], p[3])
-        return {"from": os.path.basename(path)[:-4], "text": topic(body), "pct": min(100, int(m.group(1))) if m else None,
+        return {"from": os.path.basename(path)[:-4], "text": topic(body), "stage": p[3] if p[3] != "-" else "", "pct": min(100, int(m.group(1))) if m else None,
                 "done": done, "cand": p[1] == "진행" and not done, "ts": _log_ts(p[0])}
     return None
 
@@ -182,16 +211,16 @@ def card(r, sess):
         ts = _epoch(nw.get("ts"))
         later_done = any(x["done"] and x["from"] == nw.get("from") and x["ts"] > (ts or 0) for x in reps)
         if ts and 0 <= t0 - ts + 60 <= STALE + 60 and not later_done:
-            return dict(out, text=_doing(str(nw["text"])[:store.NOW_MAX]), pct=store._pct(nw.get("pct")), st="run", ts=ts, src="now")
+            return dict(out, text=(lambda t: t if t.endswith("중") else t + " 중")(str(nw["text"])[:store.NOW_MAX].rstrip()), pct=store._pct(nw.get("pct")), st="run", ts=ts, src="now")
     per = {}  # 보내는 이 → 마지막 진행·완료 기록
     for x in reps:
         if x["done"] or _cand(x):
-            per[x["from"]] = {"text": topic(x["text"]), "done": x["done"], "ts": x["ts"], "pct": x["pct"]}
+            per[x["from"]] = {"from": x["from"], "text": topic(x["text"]), "stage": x["stage"], "done": x["done"], "ts": x["ts"], "pct": x["pct"]}
     for s in sess:
         if not s["main"]:
             w = _log_now(s["label"], s["dir"])
             if w and w["ts"] and (w["done"] or w["cand"]) and (w["from"] not in per or per[w["from"]]["ts"] <= w["ts"]):
-                per[w["from"]] = {"text": w["text"], "done": w["done"], "ts": w["ts"], "pct": w["pct"]}
+                per[w["from"]] = {"from": w["from"], "text": w["text"], "stage": w["stage"], "done": w["done"], "ts": w["ts"], "pct": w["pct"]}
     live = [v for v in per.values() if not v["done"] and v["text"] and -60 <= t0 - v["ts"] <= STALE]
     if not live:
         return out
@@ -199,7 +228,7 @@ def card(r, sess):
     pct = top["pct"] if top["pct"] is not None else next(  # 한 줄을 준 보고의 %, 없으면 6시간 안 마지막 %(그 뒤 같은 이의 완료가 없는 것)
         (x["pct"] for x in reversed(reps) if not x["done"] and x["pct"] is not None and t0 - x["ts"] <= STALE
          and not (per.get(x["from"], {}).get("done") and per[x["from"]]["ts"] >= x["ts"])), None)
-    return dict(out, text=_doing(top["text"]), pct=pct, st="run", ts=top["ts"], src="report")
+    return dict(out, text=_activity(top, reps, t0), pct=pct, st="run", ts=top["ts"], src="report")
 
 
 def _scan():
