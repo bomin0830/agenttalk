@@ -1064,6 +1064,12 @@ def jira_loop():
 
 
 if __name__ == "__main__":
+    # 실제 포트(config port)는 config 의 방·보고 폴더로만 켠다. 시험 셸의 AGENTTALK_ROOMS 등을 물려받으면 빈 시험 폴더를 보여 주고 사용자 글이 거기로 샌다
+    rp = lambda p: os.path.realpath(p) if p else ""
+    real = {"방": (store.ROOMS, config.path("rooms_dir", "docs/rooms")), "보고": (store.EVENTS_DIR, config.path("events_dir"))}
+    bad = [f"{n} 폴더 {got}" for n, (got, want) in real.items() if rp(got) != rp(want)]
+    if PORT == int(config.get("port", 4900)) and bad:
+        sys.exit("AgentTalk 시작 거부: 실제 포트는 config 폴더로만 켭니다 — " + ", ".join(bad) + ". 시험은 다른 AGENTTALK_PORT 로 띄우세요.")
     os.makedirs(store.ROOMS, exist_ok=True)
     for k, t in store.FIXED.items():
         store.ensure_room(k, t)
