@@ -1,62 +1,36 @@
-"""방별로 지금 실제로 켜져 있는 Claude 세션과 그 세션이 돌리는 서브에이전트·셸 명령 (LLM 없음, 보고가 아니라 실제 상태).
+"""방별로 지금 실제로 켜져 있는 Claude 세션과, 세션마다 「지금 하는 일 한 줄 · 진행중 n%」 (LLM 없음).
 
-읽는 것(모두 메타데이터만, 대화 내용·명령 내용은 화면에 보내지 않음):
- - `ps` 한 번: claude 프로세스(시작 시각)와 그 자식 셸(Bash 도구가 띄운 zsh -c, 실행 중인 명령 개수·경과)
- - `lsof -d cwd` 한 번: claude 프로세스의 작업 폴더 → 방(room.json agent.worktree 와 같거나, 폴더 이름이 방 키)
- - <projects>/<폴더 slug>/<세션 id>/subagents/agent-*.meta.json: 서브에이전트 설명(description)·끝남(finished) 표시
-   지금 켜진 프로세스가 시작된 뒤 만들어졌고 아직 finished 가 없는 것만 「실행 중」으로 센다(죽은 세션의 남은 파일 제외)
-결과는 SCAN_TTL 초 동안 캐시(3초마다 오는 /api/rooms 가 매번 ps 를 돌리지 않게).
+켜짐 판단(실제 상태): `ps` 한 번으로 claude 프로세스를, `lsof -d cwd` 한 번으로 그 작업 폴더를 찾아 방에 붙인다
+(room.json agent.worktree 와 같거나, 폴더 이름이 방 키).
+하는 일 한 줄(이미 있는 기록만): 방 에이전트 = 그 방 마지막 보고(store.summary 의 report), master = at.py work,
+티켓 폴더 세션(예: backend/T-1229-1) = events_dir/<레포>-<폴더>.log 마지막 줄(설정했을 때).
+세션 목록은 SCAN_TTL 초 동안 캐시(3초마다 오는 /api/rooms 가 매번 ps 를 돌리지 않게).
 """
-import json, os, re, subprocess, threading, time
+import os, re, subprocess, threading, time
+from datetime import datetime, timedelta
 
-import config, store
+import store
 
-# Claude Code 대화 폴더(config claude_projects_dir 또는 환경변수 AGENTTALK_CLAUDE_PROJECTS, 기본 $CLAUDE_CONFIG_DIR/projects → ~/.claude/projects)
-PROJECTS = os.environ.get("AGENTTALK_CLAUDE_PROJECTS") or config.path("claude_projects_dir") or os.path.join(
-    os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects")
 SCAN_TTL = 5
-AGENT_STALE = 3 * 3600  # finished 가 없어도 이만큼 기록이 없으면 끝난 것으로 본다(비정상 종료 대비)
+STALE = 6 * 3600
+LOG_ALIAS = {}  # 폴더 이름 → 보고 파일에 쓰는 다른 이름(예: {"old-repo": ["new-repo"]})
 _lock = threading.Lock()
 _cache = {"t": 0, "v": {}}
-_meta = {}  # meta.json 경로 → (mtime, dict)
-_seen = set()  # 이번 확인에서 본 meta.json(안 보인 것은 _meta 에서 지운다)
-
-
-def _etime(s):
-    """ps etime([[dd-]hh:]mm:ss) → 초."""
-    d, _, rest = s.rpartition("-")
-    p = [int(x) for x in rest.split(":")]
-    while len(p) < 3:
-        p.insert(0, 0)
-    return (int(d) if d else 0) * 86400 + p[0] * 3600 + p[1] * 60 + p[2]
+_logs = {}  # 로그 경로 → (mtime, size, 마지막 줄)
 
 
 def _procs():
-    """claude 프로세스 {pid: {start, sid?, shells:[시작 시각], watch}}."""
+    """claude 프로세스 pid 목록."""
     try:
-        out = subprocess.run(["ps", "-axo", "pid=,ppid=,etime=,command="], capture_output=True, text=True, timeout=5).stdout
+        out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
-        return {}
-    now, rows = time.time(), []
+        return []
+    pids = []
     for ln in out.splitlines():
-        p = ln.split(None, 3)
-        if len(p) < 4:
-            continue
-        try:
-            rows.append((int(p[0]), int(p[1]), now - _etime(p[2]), p[3]))
-        except ValueError:
-            continue
-    cl = {}
-    for pid, _, st, cmd in rows:
-        if re.match(r"^(?:\S*/)?claude(?: |$)", cmd):
-            m = re.search(r"--resume[ =]([0-9a-f-]{36})", cmd)
-            cl[pid] = {"start": st, "sid": m.group(1) if m else None, "shells": [], "watch": 0}
-    for pid, ppid, st, cmd in rows:  # Bash 도구가 띄운 셸: claude 의 직계 자식 zsh -c (셸 스냅샷을 읽는 것)
-        if ppid in cl and "shell-snapshots/snapshot-" in cmd:
-            cl[ppid]["shells"].append(st)
-            if "at.py watch" in cmd:  # 내용은 보내지 않고 감시인지만 센다
-                cl[ppid]["watch"] += 1
-    return cl
+        p = ln.split(None, 1)
+        if len(p) == 2 and p[0].isdigit() and re.match(r"^(?:\S*/)?claude(?: |$)", p[1]):
+            pids.append(int(p[0]))
+    return pids
 
 
 def _cwds(pids):
@@ -102,108 +76,114 @@ def _room_of(cwd, wt, keys):
     return store.resolve(max(hit, key=len)) if hit else None
 
 
-def _sessions_for(cwd, procs):
-    """그 폴더의 프로세스별 지금 세션 [(세션 id, 프로세스 시작, 마지막 기록)]. 최근 켜진 프로세스부터, 자기 시작 뒤 기록된
-    jsonl 중 아직 안 정한 가장 최근 것. --resume 으로 띄운 것은 그 id 가 시작 뒤 기록됐을 때만 그대로 쓴다(/clear 하면 새 파일)."""
-    d = os.path.join(PROJECTS, re.sub(r"[^A-Za-z0-9]", "-", cwd))
-    files = {}
-    if os.path.isdir(d):
-        for e in os.scandir(d):
-            if e.name.endswith(".jsonl"):
-                try:
-                    files[e.name[:-6]] = e.stat().st_mtime
-                except OSError:
-                    pass
-    out, used = [], set()
-    for p in sorted(procs, key=lambda p: -p["start"]):
-        since = p["start"] - 60
-        sid = p["sid"] if p["sid"] in files and files[p["sid"]] >= since and p["sid"] not in used else None
-        if not sid:
-            cand = [(mt, s) for s, mt in files.items() if mt >= since and s not in used]
-            sid = max(cand)[1] if cand else None
-        if sid:
-            used.add(sid)
-            out.append((sid, p["start"], files[sid]))
-    return d, out
-
-
-def _read_meta(path, mt):
-    c = _meta.get(path)
-    if c and c[0] == mt:
-        return c[1]
+def _last_line(path):
+    """파일 마지막 줄(끝 8KB만 읽고, 바뀌지 않았으면 캐시)."""
     try:
-        with open(path) as f:
-            v = json.load(f)
-    except (OSError, ValueError):
-        v = {}
-    _meta[path] = (mt, v if isinstance(v, dict) else {})
-    return _meta[path][1]
+        st = os.stat(path)
+    except OSError:
+        return None
+    c = _logs.get(path)
+    if c and c[0] == st.st_mtime and c[1] == st.st_size:
+        return c[2]
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, st.st_size - 8192))
+            lines = [l for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
+    except OSError:
+        return None
+    _logs[path] = (st.st_mtime, st.st_size, lines[-1] if lines else "")
+    return _logs[path][2]
 
 
-def _agents(sdir, since):
-    """세션 폴더의 실행 중인 서브에이전트 [{desc, type, model, start, last, depth}]."""
-    out, now = [], time.time()
-    if not os.path.isdir(sdir):
-        return out
-    for e in os.scandir(sdir):
-        if not e.name.endswith(".meta.json"):
+def one_line(s, n=60):
+    """보고 글 → 한 줄: 첫 줄, 앞의 「[MM-DD …] 워크스페이스 —」 머리 빼고, 「(80%)」 빼고, n 자.
+    「주제 — 내용」 은 자르지 않는다(주제만으로는 「I4」「끝」처럼 무슨 일인지 모르는 때가 많음)."""
+    s = next((l.strip() for l in str(s or "").splitlines() if l.strip()), "")
+    if s.startswith("[") and " — " in s:
+        s = s.split(" — ", 1)[1]
+    s = re.sub(r"\s*\(\d{1,3}%\)", "", s).strip()
+    return s[:n] + ("…" if len(s) > n else "")
+
+
+def _epoch(iso):
+    try:
+        return int(datetime.fromisoformat(iso).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+def _log_ts(mmdd_hm):
+    """board-events 「MM-DD HH:mm」(KST, 연도 없음) → epoch. 미래가 되면 작년으로."""
+    try:
+        now = datetime.now(store.KST)
+        t = datetime.strptime(f"{now.year}-{mmdd_hm}", "%Y-%m-%d %H:%M").replace(tzinfo=store.KST)
+        return int((t.replace(year=now.year - 1) if t > now + timedelta(days=1) else t).timestamp())
+    except ValueError:
+        return None
+
+
+def _log_now(label, d):
+    """티켓 폴더 세션의 board-events 마지막 줄 → {text, pct, st, ts, stage}. 로그 이름은 <저장소>-<폴더> 또는 <저장소>_<폴더>."""
+    if not store.EVENTS_DIR:
+        return {"text": "", "pct": None, "st": "run", "ts": None, "stage": ""}
+    paths = [os.path.join(store.EVENTS_DIR, f"{n}{sep}{d}.log") for n in [label] + LOG_ALIAS.get(label, []) for sep in "-_"]
+    paths = sorted((p for p in paths if os.path.isfile(p)), key=os.path.getmtime, reverse=True)[:1]  # 여럿이면 가장 최근에 쓴 것
+    for path in paths:
+        ln = _last_line(path)
+        if ln is None:
             continue
-        _seen.add(e.path)
-        try:
-            st = e.stat()
-        except OSError:
-            continue
-        born = getattr(st, "st_birthtime", st.st_ctime)
-        m = _read_meta(e.path, st.st_mtime)
-        if m.get("finished"):
-            continue
-        try:  # 시작 시각은 대화 파일(jsonl, 덧붙이기만 함)이 생긴 때. meta.json 은 끝날 때 새로 써서 생성 시각이 바뀐다
-            js = os.stat(e.path[:-len(".meta.json")] + ".jsonl")
-            born, last = min(born, getattr(js, "st_birthtime", born)), js.st_mtime
-        except OSError:
-            last = st.st_mtime
-        if born < since or now - last > AGENT_STALE:  # 지금 프로세스가 켜지기 전 것(죽은 세션의 남은 파일)·오래 멈춘 것
-            continue
-        out.append({"desc": str(m.get("description") or m.get("agentType") or "서브에이전트")[:120],
-                    "type": str(m.get("agentType") or ""), "model": str(m.get("model") or ""),
-                    "bg": m.get("requestShape") != "foreground", "depth": int(m.get("spawnDepth") or 1),
-                    "start": int(born), "last": int(last)})
-    return sorted(out, key=lambda a: a["start"])
+        p = [x.strip() for x in ln.rstrip().rstrip("|").split(" | ")]
+        if len(p) < 5:
+            break
+        body = " | ".join(p[4:-1]) if len(p) > 5 else p[4]
+        m = re.search(r"\((\d{1,3})%\)", body)
+        return {"text": one_line(body), "pct": min(100, int(m.group(1))) if m else None,
+                "st": "done" if "완료" in (p[1], p[3]) else "run", "ts": _log_ts(p[0]), "stage": p[3]}
+    return {"text": "", "pct": None, "st": "run", "ts": None, "stage": ""}
+
+
+def doing(r, s):
+    """세션 하나의 「지금 하는 일」 {text, pct, st: run|done|idle, ts, stage, src}. r = store.summary 결과.
+    진행 기록이 STALE 초 넘게 새로 없으면 세션은 켜져 있어도 「대기 중」으로 본다(예: 11일 전 줄을 「실행 중」으로 보이지 않게)."""
+    w = _doing(r, s)
+    if w["st"] == "run" and w["ts"] and time.time() - w["ts"] > STALE:
+        w["st"] = "idle"
+    return w
+
+
+def _doing(r, s):
+    if not s["main"]:
+        return dict(_log_now(s["label"], s["dir"]), src="board-events")
+    if r["key"] == "_master":
+        w = (r.get("work") or [])[-1:]  # 가장 최근에 등록한 일
+        return {"text": one_line(w[0]["title"]), "pct": w[0].get("pct"), "st": "run", "ts": _epoch(w[0]["ts"]), "stage": "", "src": "at.py work"} if w \
+            else {"text": "", "pct": None, "st": "idle", "ts": None, "stage": "", "src": "at.py work"}
+    rep = r.get("report")
+    if not rep:
+        return {"text": "", "pct": None, "st": "idle", "ts": None, "stage": "", "src": "방 보고"}
+    if rep["done"]:  # 마지막 보고가 완료면 대기 중(그 보고 시각부터)
+        return {"text": "", "pct": None, "st": "idle", "ts": _epoch(rep["ts"]), "stage": "", "src": "방 보고"}
+    return {"text": one_line(rep["text"]), "pct": rep.get("pct"), "st": "run", "ts": _epoch(rep["ts"]), "stage": rep.get("stage") or "", "src": "방 보고"}
 
 
 def _scan():
-    _seen.clear()
-    procs = _procs()
-    cwds = _cwds(list(procs))
+    pids = _procs()
+    cwds = _cwds(pids)
     wt, keys = _room_map()
-    groups = {}  # (방, 폴더) → [프로세스]
-    for pid, p in procs.items():
-        cwd = cwds.get(pid)
-        if not cwd:
-            continue
-        k = _room_of(cwd, wt, keys)
-        if k:
-            groups.setdefault((k, cwd), []).append(p)
+    seen = set()
     rooms = {}
-    for (k, cwd), ps in groups.items():
-        d, sids = _sessions_for(cwd, ps)
-        agents = []
-        for s, st, _ in sids:
-            agents += _agents(os.path.join(d, s, "subagents"), st - 5)
-        shells = sorted(t for p in ps for t in p["shells"])
-        lasts = [l for _, _, l in sids if l]
+    for pid in pids:
+        cwd = cwds.get(pid)
+        k = _room_of(cwd, wt, keys) if cwd else None
+        if not k or (k, cwd) in seen:  # 같은 폴더에 Claude 가 여럿이어도 세션 한 줄
+            continue
+        seen.add((k, cwd))
+        b = os.path.basename(cwd.rstrip("/"))
         label = "master" if store.FIXED_WT.get("_master") and os.path.realpath(cwd) == os.path.realpath(store.FIXED_WT["_master"]) else (
-            os.path.basename(os.path.dirname(cwd)) if os.path.basename(cwd) == k or os.path.basename(cwd).startswith(k + "-") else os.path.basename(cwd))
-        rooms.setdefault(k, []).append({
-            "label": label, "dir": os.path.basename(cwd), "main": os.path.realpath(cwd) in wt,
-            "procs": len(ps), "last": int(max(lasts)) if lasts else None,
-            "start": int(min(p["start"] for p in ps)) // 60 * 60,  # 분 단위(ps 경과로 계산해 매번 1초씩 흔들리지 않게)
-            "agents": sorted(agents, key=lambda a: a["start"]),
-            "shells": {"n": len(shells), "watch": sum(p["watch"] for p in ps), "oldest": int(shells[0]) // 60 * 60 if shells else None}})
+            os.path.basename(os.path.dirname(cwd)) if b == k or b.startswith(k + "-") else b)
+        rooms.setdefault(k, []).append({"label": label, "dir": b, "main": os.path.realpath(cwd) in wt})
     for v in rooms.values():
-        v.sort(key=lambda s: (not s["main"], s["label"]))
-    for k in [k for k in _meta if k not in _seen]:
-        del _meta[k]
+        v.sort(key=lambda s: (not s["main"], s["label"], s["dir"]))
     return rooms
 
 
@@ -211,7 +191,7 @@ _scan_lock = threading.Lock()
 
 
 def room_sessions():
-    """{방 키: [세션 묶음]} (SCAN_TTL 초 캐시). 확인은 한 번에 하나만, 그동안 다른 요청은 지난 값을 바로 받는다."""
+    """{방 키: [{label, dir, main}]} (SCAN_TTL 초 캐시). 확인은 한 번에 하나만, 그동안 다른 요청은 지난 값을 바로 받는다."""
     with _lock:
         if time.time() - _cache["t"] < SCAN_TTL:
             return _cache["v"]
@@ -231,4 +211,5 @@ def room_sessions():
 
 
 if __name__ == "__main__":
+    import json
     print(json.dumps(room_sessions(), ensure_ascii=False, indent=1))

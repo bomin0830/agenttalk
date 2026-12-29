@@ -115,7 +115,7 @@ function renderList() {
 async function loadRooms() {
   try {
     const j = await api('/api/rooms');
-    S.rooms = j.rooms; if (j.nowTs) S.tsOff = j.nowTs - Date.now() / 1e3; // 서버 시각 기준(폰 시계가 달라도 경과가 맞게)
+    S.rooms = j.rooms; if (j.nowTs) S.tsOff = j.nowTs - Date.now() / 1e3;
     notifyNew(j.rooms);
     renderWorkBtn(); renderWork(false);
     if (!S.active || !S.rooms.some(r => r.key === S.active)) {
@@ -185,14 +185,14 @@ function renderChat(scroll) {
   if (!S.active || !S.room) {
     head.innerHTML = `<span style="font-size:13px;font-weight:600;color:var(--muted)">선택된 Task 채팅방이 없습니다.</span>`;
     box.innerHTML = `<div class="empty" style="margin:auto">좌측 목록에서 진행중인 Task를 선택하거나 [+ 추가]를 눌러주세요.</div>`;
-    ban.classList.add('hidden'); renderWatch(null); renderNotice(); return;
+    ban.classList.add('hidden'); renderWatch(null); renderNotice(); closeWork(); return;
   }
   const room = S.room, r = S.rooms.find(x => x.key === S.active) || {pending: [], agents: []};
   const pend = S.msgs.filter(m => m.type === 'DECISION' && m.status === 'PENDING');
   const agents = [...new Set(S.msgs.filter(m => m.role === 'agent').map(m => m.from))];
   head.innerHTML = `<div class="ch-l"><button class="ghost mob" data-act="mback" title="목록으로">←</button><div class="ch-av ${pend.length ? 'dec' : ''} ${r.avatar ? 'hasimg' : ''}">${r.avatar ? avImg(r) : esc(avText(Object.assign({}, r, {title: room.title, key: room.key, fixed: room.fixed})))}</div>
    <div class="ch-t"><h2>${room.fixed ? '' : `<span class="acc-t">[${esc(room.key)}]</span> `}${esc(room.title)}</h2><p>● ${esc(agentLabel(room))}${agents.length ? ' · 참여: ' + esc(agents.slice(-5).join(', ')) : ''}${room.repos && room.repos.length ? ' · 레포: ' + esc(room.repos.join(', ')) : ''}</p></div></div>
-   <div class="ch-r"><button class="ghost mob" data-act="mdocs" title="문서 보기">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="이 방 대화 검색">${icon('search')}<span>검색</span></button>
+   <div class="ch-r"><button id="workChip" class="${$('workPop').classList.contains('hidden') ? '' : 'open'}" data-act="toggleWork" title="이 방 세션이 지금 하는 일">${chipHtml()}</button><button class="ghost mob" data-act="mdocs" title="문서 보기">${icon('file')}</button><button class="ghost ${S.sq.open ? 'on' : ''}" data-act="openSearch" title="이 방 대화 검색">${icon('search')}<span>검색</span></button>
    ${room.fixed ? '' : `<button class="ghost" data-act="pin" data-k="${esc(room.key)}" title="왼쪽 목록 「고정 방」에 고정하거나 해제">${icon('pin')}<span>${r.pinned ? '고정 해제' : '고정'}</span></button>`}
    ${room.jira && S.cfg.jiraSite ? jiraHtml(room.jira) : ''}
    ${stalled(room) ? `<button class="ghost" data-act="launch" title="에이전트 창이 꺼져 있습니다. 같은 폴더에서 다시 띄웁니다">${icon('play')}<span>멈춤 — 다시 띄우기</span></button>` : ''}
@@ -203,6 +203,7 @@ function renderChat(scroll) {
    <button class="x" data-act="toggle" data-p="chat" title="채팅방 창 닫기">${icon('x')}</button></div>`;
   renderWatch(room.watchers);
   renderNotice();
+  if (!$('workPop').classList.contains('hidden')) placeWork(); // 헤더 버튼이 바뀌어 칩이 움직여도 따라가게
   if (pend.length) {
     ban.classList.remove('hidden');
     $('bannerText').textContent = (pend.length > 1 ? `(${pend.length}건) ` : '') + (pend[0].title || pend[0].text || '').slice(0, 140);
@@ -490,64 +491,63 @@ function quoteHtml(m) {
   const q = m.quote;
   return `<div class="quote" data-act="jump" data-id="${esc(q.id)}" title="클릭하여 원본 메시지로 이동">${q.image ? `<img src="${esc(imgSrc(m, q.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} ${esc(q.role === 'user' ? '나' : q.from)}에게 답장</div><div class="qt">${esc(q.text)}</div></div></div>`;
 }
-function elapsed(ts) {
-  const min = Math.floor(Math.max(0, Date.now() - new Date(ts)) / 60e3);
+// ---------- 헤더 「● 진행 중 N」 칩 → 활성 세션 팝오버: 지금 방의 실제 켜진 세션마다 「지금 하는 일 한 줄 · 진행중 n%」 ----------
+// 데이터는 /api/rooms 의 방별 sess(서버가 ps 로 켜진 세션을 5초마다 확인, 한 줄은 마지막 보고·board-events·at.py work)
+function elapsed(ms) {
+  const min = Math.floor(Math.max(0, Date.now() - ms) / 60e3);
   if (min < 1) return '방금';
   if (min < 60) return `${min}분`;
   const h = Math.floor(min / 60);
   return h < 24 ? `${h}시간${min % 60 ? ` ${min % 60}분` : ''}` : `${Math.floor(h / 24)}일${h % 24 ? ` ${h % 24}시간` : ''}`;
 }
-// ---------- 세션 창(전송 위 「진행」 버튼): 지금 방의 실제 켜진 세션과 그 세션이 돌리는 서브에이전트·셸 ----------
-// 데이터는 /api/rooms 의 방별 sess(서버가 ps·서브에이전트 meta.json 으로 5초마다 확인, 보고가 아니라 실제 상태)와 work(at.py work 등록)
-const tsMs = t => (t - (S.tsOff || 0)) * 1e3; // 서버 초 → 이 기기 ms
-const sAgo = t => { const e = elapsed(tsMs(t)); return e === '방금' ? '방금' : e + ' 전'; };
-const sFor = t => { const e = elapsed(tsMs(t)); return e === '방금' ? '방금 시작' : e + '째'; };
+const tAgo = (t, run) => { const e = elapsed((t - (S.tsOff || 0)) * 1e3); return e === '방금' ? '방금' : e + (run ? '째' : ' 전'); }; // 서버 초 기준(폰 시계가 달라도 맞게)
 const curRoom = () => S.rooms.find(r => r.key === S.active);
-const agentCount = r => (r && r.sess || []).reduce((n, s) => n + s.agents.length, 0);
-let WK_SIG = '';
-function renderWorkBtn() {
-  const r = curRoom(), n = agentCount(r), on = !!(r && r.sess && r.sess.length), b = $('workBadge');
-  b.textContent = n > 99 ? '99+' : n; b.classList.toggle('hidden', !n);
-  $('workBtn').classList.toggle('on', on);
-  $('workBtn').title = !r ? '' : on ? `이 방 세션 ${r.sess.length}개 켜짐${n ? ` · 서브에이전트 ${n}개 실행 중` : ''}` : '이 방 세션 꺼짐';
+const runCount = r => (r && r.sess || []).filter(s => s.now && s.now.st === 'run').length;
+const WP_ST = {run: '실행 중', idle: '대기 중', done: '완료'};
+const STAGES = ['기획', '구현', '테스트', '리뷰', '개발 배포', '운영 배포'];
+function chipHtml() {
+  const n = runCount(curRoom());
+  return `<span class="wdot ${n ? '' : 'off'}"></span><span class="lb">진행 중</span> ${n}<span class="car">${$('workPop').classList.contains('hidden') ? '▼' : '▲'}</span>`;
 }
-function sessHtml(r, s) {
-  const sh = s.shells || {}, rows = s.agents.map(a => `<div class="wk"><span class="l1"><span class="ti">${a.depth > 1 ? '└ ' : ''}${esc(czMask(a.desc))}</span><span class="wel" data-t="${a.start}" data-f="for">${sFor(a.start)}</span></span>
-    <span class="l2"><span class="kd">${a.bg ? '백그라운드' : '앞에서 실행'}</span>${a.type && a.type !== 'general-purpose' ? `<span class="who">${esc(a.type)}</span>` : ''}${a.model ? `<span class="who">${esc(a.model)}</span>` : ''}<span class="who">마지막 기록 <i data-t="${a.last}" data-f="ago">${sAgo(a.last)}</i></span></span></div>`).join('');
-  const shell = sh.n ? `<div class="wk sh"><span class="l1"><span class="ti">셸 명령 ${sh.n}개 실행 중${sh.watch ? ` (방 감시 ${sh.watch}개 포함)` : ''}</span>${sh.oldest ? `<span class="wel">가장 오래된 것 <i data-t="${sh.oldest}" data-f="for">${sFor(sh.oldest)}</i></span>` : ''}</span></div>` : '';
-  return `<div class="wk-g"><span class="sdot"></span><span class="k">${s.main ? (r.key === '_master' ? 'master' : '방 에이전트') : esc(s.label)}</span>${!s.main && s.dir !== r.key ? ` <span class="cur">${esc(s.dir)}</span>` : ''} · 켜짐 <span class="wel" data-t="${s.start}" data-f="for">${sFor(s.start)}</span>${s.procs > 1 ? ` (Claude ${s.procs}개)` : ''}${s.last ? `<span class="cur">· 마지막 기록 <i data-t="${s.last}" data-f="ago">${sAgo(s.last)}</i></span>` : ''}</div>`
-    + (rows || shell ? rows + shell : '<div class="wk none">실행 중인 서브에이전트 없음</div>');
+function renderWorkBtn() { const c = $('workChip'); if (c) { c.innerHTML = chipHtml(); c.classList.toggle('open', !$('workPop').classList.contains('hidden')); } }
+function wpTime(w) { return w.ts ? `<span class="wp-t" data-t="${w.ts}" data-run="${w.st === 'run' ? 1 : ''}">${tAgo(w.ts, w.st === 'run')}</span>` : ''; }
+function wpDoing(w, badge) { // badge: 위 줄에 상태 배지가 있으면 대기·완료 글자는 다시 붙이지 않는다
+  const pct = w.st === 'run' && w.pct != null ? Math.max(0, Math.min(100, +w.pct)) : null;
+  const t = w.text ? esc(czMask(w.text)) : '', tail = w.st === 'run' ? `진행중${pct != null ? ` ${pct}%` : ''}` : badge ? '' : WP_ST[w.st];
+  return t ? `<div class="wp-d">${t}${tail ? ` · <span class="pct">${tail}</span>` : ''}</div>` : tail ? `<div class="wp-d none">${tail}</div>` : '';
 }
-function wkRow(r, w) {
-  const pct = w.pct != null ? Math.max(0, Math.min(100, +w.pct)) : null;
-  return `<button class="wk" data-act="gotoWork" data-id="${esc(w.msg || '')}" title="${esc(czMask(w.title))}">
-   <span class="l1"><span class="ti">${esc(czMask(w.title))}</span><span class="wel" data-ts="${esc(w.ts)}">${wkEl(w.ts)}</span></span>
-   <span class="l2"><span class="who">${esc(w.from)}</span><span class="kd">at.py work</span>${pct != null ? `<span class="bar"><i style="width:${pct}%"></i></span><span class="pct">${pct}%</span>` : ''}</span></button>`;
-}
-const wkEl = ts => { const e = elapsed(ts); return e === '방금' ? '방금 시작' : e + '째'; };
 function renderWork(force) {
-  if ($('workModal').classList.contains('hidden')) return;
+  if ($('workPop').classList.contains('hidden')) return;
   const r = curRoom();
-  const sig = JSON.stringify([S.active, r && r.agentState, r && (r.sess || []).map(x => [x.label, x.dir, x.procs, x.start, x.shells.n, x.shells.watch, x.shells.oldest, x.agents.map(a => [a.desc, a.start])]), r && r.work]); // 마지막 기록 시각은 tickLive 가 글자만 바꿈
+  const sig = JSON.stringify([S.active, r && r.agentState, r && r.sess, r && r.work]);
   if (!force && sig === WK_SIG) return;
   WK_SIG = sig;
-  $('workTitle').textContent = r ? `${r.fixed ? '' : `[${r.key}] `}${r.title} — 세션` : '세션';
+  $('workTitle').textContent = r ? `${r.fixed ? r.title : r.key} — 활성 세션` : '활성 세션';
   if (!r) { $('workList').innerHTML = ''; return; }
-  const sess = r.sess || [], work = r.work || [];
-  const head = `<div class="wk-sum">${sess.length ? `세션 <b>켜짐</b> ${sess.length}개 · 서브에이전트 ${agentCount(r)}개 실행 중` : `세션 <b class="off">꺼짐</b>${r.agentState === 'none' ? ' — 이 방에는 에이전트 세션이 없어요' : ' — 켜진 Claude 세션을 찾지 못했어요'}`}</div>`;
-  $('workList').innerHTML = head + sess.map(s => sessHtml(r, s)).join('')
-    + (work.length ? `<div class="wk-g"><span class="k">등록한 작업</span> <span class="cur">at.py work — 다른 세션이 이 방 일로 돌리는 것</span></div>` + work.map(w => wkRow(r, w)).join('') : '');
+  const sess = r.sess || [], me = sess.find(s => s.main), subs = sess.filter(s => !s.main);
+  const meName = r.key === '_master' ? 'master' : r.key;
+  const top = me ? `<div class="wp-c me"><div class="wp-r"><span class="wdot"></span><span class="wp-n">${esc(meName)}</span><span class="wp-tag">${esc(me.now.src)}</span>${wpTime(me.now)}</div>${wpDoing(me.now)}</div>`
+    : `<div class="wp-c me"><div class="wp-r"><span class="wdot off"></span><span class="wp-n">${esc(meName)}</span><span class="wp-tag">꺼짐</span></div><div class="wp-d none">${r.agentState === 'none' ? '이 방에는 에이전트 세션이 없어요' : '켜진 세션을 찾지 못했어요'}</div></div>`;
+  $('workList').innerHTML = top + (subs.length ? `<div class="wp-s">하위 세션 (${subs.length})</div>` + subs.map(s => {
+    const w = s.now, sg = STAGES.find(x => x.replace(/ /g, '') === (w.stage || '').replace(/ /g, '')), stg = sg ? ` (${sg} 단계)` : '';
+    return `<div class="wp-c"><div class="wp-r"><span class="wp-n">${esc(s.label)}/${esc(s.dir)}${esc(stg)}</span>${wpTime(w)}</div>
+      <div class="wp-r"><span class="wp-b ${w.st}">${WP_ST[w.st]}</span><span class="wp-k">워크스페이스 세션</span></div>${wpDoing(w, true)}</div>`;
+  }).join('') : '') + (r.key !== '_master' && (r.work || []).length ? `<div class="wp-s">등록한 작업 (${r.work.length})</div>` + r.work.map(x => {
+    const t = Math.floor(new Date(x.ts) / 1e3), w = {st: 'run', ts: t, text: x.title, pct: x.pct};
+    return `<div class="wp-c"><div class="wp-r"><span class="wp-n">${esc(x.from)}</span>${wpTime(w)}</div><div class="wp-r"><span class="wp-b run">실행 중</span><span class="wp-k">at.py work</span></div>${wpDoing(w, true)}</div>`;
+  }).join('') : '');
 }
-function openWork() { $('workModal').classList.remove('hidden'); renderWork(true); loadRooms(); }
-const closeWork = () => $('workModal').classList.add('hidden');
-function gotoWork(id) { closeWork(); setMv('chat'); if (id) jump(id); }
-// 창을 다시 그리지 않고 경과 시간 글자만 바꾼다
-function tickLive() {
-  document.querySelectorAll('#workList [data-t]').forEach(el => {
-    el.textContent = el.dataset.f === 'ago' ? sAgo(+el.dataset.t) : sFor(+el.dataset.t);
-  });
-  document.querySelectorAll('#workList [data-ts]').forEach(el => { el.textContent = wkEl(el.dataset.ts); });
+let WK_SIG = '';
+function placeWork() { // 칩 바로 아래(오른쪽 끝 맞춤). 좁으면 화면 폭에 맞춘 시트처럼
+  const c = $('workChip'), p = $('workPop'); if (!c) return closeWork();
+  const b = c.getBoundingClientRect(), w = p.offsetWidth;
+  p.style.top = `${b.bottom + 6}px`;
+  p.style.left = `${Math.max(8, Math.min(b.right - w, innerWidth - w - 8))}px`;
 }
+function openWork() { $('workPop').classList.remove('hidden'); renderWork(true); placeWork(); renderWorkBtn(); loadRooms(); }
+function closeWork() { $('workPop').classList.add('hidden'); renderWorkBtn(); }
+const toggleWork = () => $('workPop').classList.contains('hidden') ? openWork() : closeWork();
+function tickLive() { document.querySelectorAll('#workList [data-t]').forEach(el => { el.textContent = tAgo(+el.dataset.t, !!el.dataset.run); }); }
 const TYPE_LABEL = {REPORT: '보고', QUESTION: '질문', DECISION: '결정 요청', TEXT: ''};
 function msgHtml(m, g) {
   const id = esc(m.id);
@@ -1320,6 +1320,7 @@ async function confirmStop() {
 }
 document.addEventListener('click', e => {
   if (S.jira.open && !e.target.closest('.jwrap')) { S.jira.open = false; renderChat(false); } // 바깥 누르면 Jira 메뉴 닫기
+  if (!$('workPop').classList.contains('hidden') && !e.target.closest('#workPop,#workChip')) closeWork(); // 바깥 누르면 세션 팝오버 닫기
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act;
   if (el.tagName === 'A' && a === 'openDoc') e.preventDefault();
@@ -1356,7 +1357,7 @@ document.addEventListener('click', e => {
     latestShot, send,
     openSkills, closeSkills, pickSkill: () => pickSkill(el.dataset.n), slashPick: () => slashPick(el.dataset.n),
     closeSkillsBg: () => { if (e.target === el) closeSkills(); },
-    openWork, closeWork, gotoWork: () => gotoWork(el.dataset.id), closeWorkBg: () => { if (e.target === el) closeWork(); },
+    toggleWork, closeWork,
     showAll: () => { S.showAll = true; renderChat(false); },
     zoom: () => { const z = document.createElement('div'); z.id = 'zoom'; z.innerHTML = `<img src="${esc(el.src)}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); },
     openAdd, closeAdd: () => $('addModal').classList.add('hidden'), confirmAdd,
@@ -1397,7 +1398,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if ($('zoom')) return $('zoom').remove();
     if (!$('skillModal').classList.contains('hidden')) return closeSkills();
-    if (!$('workModal').classList.contains('hidden')) return closeWork();
+    if (!$('workPop').classList.contains('hidden')) return closeWork();
     if (S.jira.open) { S.jira.open = false; return renderChat(false); }
     if (!$('addModal').classList.contains('hidden')) return $('addModal').classList.add('hidden');
     if (!$('leaveModal').classList.contains('hidden')) return $('leaveModal').classList.add('hidden');
@@ -1486,3 +1487,4 @@ loadRooms();
 setInterval(() => { loadRooms(); loadMsgs(false); }, 3000);
 setInterval(() => { if (S.active) loadDocs(); }, 10000);
 setInterval(tickLive, 15000);
+addEventListener('resize', () => { if (!$('workPop').classList.contains('hidden')) placeWork(); });

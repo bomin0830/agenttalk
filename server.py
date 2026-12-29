@@ -663,9 +663,9 @@ class H(BaseHTTPRequestHandler):
                                     "master": store.MASTER, "mode": "orca" if config.ORCA_ON else "tmux", "jiraSite": JIRA_SITE, "jiraTargets": JIRA_TARGETS,
                                     "docDirs": [d for d in (os.path.relpath(p, store.ROOT) for p in FILE_ROOTS) if not d.startswith(".")]})  # 글 속 경로 링크 대상
         if path == "/api/rooms":
-            rooms, sess = with_avatars(store.list_rooms()), sessions.room_sessions()  # sess: 그 방의 실제 켜진 세션·서브에이전트(5초 캐시)
+            rooms, sess = with_avatars(store.list_rooms()), sessions.room_sessions()  # sess: 그 방의 실제 켜진 세션(5초 캐시)
             for r in rooms:
-                r["sess"] = sess.get(r["key"], [])
+                r["sess"] = [dict(s, now=sessions.doing(r, s)) for s in sess.get(r["key"], [])]  # 세션마다 지금 하는 일 한 줄
             return self._json(200, {"rooms": rooms, "now": store.now().isoformat(timespec="seconds"), "nowTs": int(time.time())})
         m = re.match(r"^/api/rooms/([^/]+)/(messages|docs)$", path)
         if m:

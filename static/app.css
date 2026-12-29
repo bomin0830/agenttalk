@@ -182,31 +182,24 @@ a.lnk{color:inherit;text-decoration:underline}
 .inrow{display:flex;gap:8px;align-items:flex-end}
 #chatInput{flex:1;resize:none;border:1px solid var(--border-color);border-radius:12px;background:#fff;padding:10px 14px;font-size:13px;outline:none;user-select:text}
 #sendBtn{height:62px;padding:0 20px;border-radius:12px;font-weight:700;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-/* 전송 위 「진행」 버튼(진행 중인 작업 모달). 둘을 합친 높이가 원래 전송 버튼(62px)과 같게 */
-.sendcol{display:flex;flex-direction:column;gap:4px;flex-shrink:0}
-.sendcol #sendBtn{height:34px;flex-direction:row;gap:6px}
-#workBtn{height:24px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;color:var(--muted);background:var(--bg-sub);display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
-#workBtn .i{width:13px;height:13px}#workBtn:hover{background:var(--bg-hover);color:var(--ink)}
-#workBtn.on{color:var(--accent);background:var(--accent-soft)}
-#workBtn b{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--accent);color:#fff;font-size:10px;line-height:16px;text-align:center}
-#workList{overflow-y:auto;min-height:0;flex:1;border:1px solid var(--border-color);border-radius:10px;margin-top:10px}
-#workList .empty{padding:24px 16px}
-#workList .wk-g{white-space:normal;line-height:1.5}#workList i{font-style:normal}
-.wk-sum{font-size:12px;padding:10px 12px;border-bottom:1px solid var(--border-color);color:var(--ink)}.wk-sum b{color:#1a8f4c}.wk-sum b.off{color:var(--muted)}
-.sdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#1a8f4c;margin-right:6px;vertical-align:1px}
-.wk.none{font-size:11px;color:var(--muted)}.wk.sh .ti{font-weight:500;color:var(--muted)}
-.wk-g{position:sticky;top:0;z-index:1;font-size:11px;font-weight:700;color:#4a353e;padding:6px 12px;background:var(--bg-sub);border-bottom:1px solid var(--border-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wk-g .k{color:var(--accent)}.wk-g .cur{font-weight:600;color:var(--muted);margin-left:4px}
-.wk{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;padding:8px 12px;-webkit-tap-highlight-color:transparent;border-bottom:1px solid var(--border-color)}.wk:last-child{border-bottom:0}
-.wk:hover,.wk:focus-visible{background:var(--bg-panel)}
-.wk .l1{display:flex;gap:8px;align-items:baseline;min-width:0;font-size:12px}
-.wk .ti{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600}
-.wk .wel{flex-shrink:0;font-size:11px;font-weight:700;color:var(--accent);white-space:nowrap}
-.wk .l2{display:flex;gap:6px;align-items:center;min-width:0;font-size:10px;color:var(--muted)}
-.wk .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:45%}
-.wk .kd{flex-shrink:0;padding:0 5px;border-radius:4px;background:var(--bg-sub)}
-.wk .bar{flex:1;min-width:40px;max-width:140px;height:5px;background:var(--bg-sub);border-radius:999px;overflow:hidden}.wk .bar i{display:block;height:100%;background:var(--accent)}
-.wk .pct{flex-shrink:0;font-weight:700;color:var(--accent)}
+/* 헤더 「● 진행 중 N」 칩 + 아래로 펼치는 활성 세션 팝오버 */
+#workChip{font-size:11px;padding:4px 10px;border-radius:999px;border:1px solid var(--border-color);background:#fff;color:#4a353e;display:flex;gap:5px;align-items:center;font-weight:600;white-space:nowrap}
+#workChip:hover,#workChip.open{border-color:var(--accent);color:var(--accent)}#workChip .car{font-size:9px}
+.wdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#1a8f4c;flex-shrink:0}.wdot.off{background:#b9aea8}
+#workPop{position:fixed;z-index:60;width:min(520px,calc(100vw - 16px));max-height:min(560px,calc(100vh - 80px));display:flex;flex-direction:column;background:#fff;border:1px solid var(--border-color);border-radius:14px;box-shadow:0 12px 32px rgba(45,30,36,.18);padding:12px}
+.wp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.wp-h h3{margin:0;font-size:13px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wp-x{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:3px;flex-shrink:0}.wp-x .i{width:12px;height:12px}.wp-x:hover{color:var(--ink)}
+#workList{overflow-y:auto;min-height:0;flex:1}
+.wp-c{border:1px solid var(--border-color);border-radius:10px;padding:9px 11px;margin-bottom:6px;display:flex;flex-direction:column;gap:4px}
+.wp-c.me{background:var(--accent-soft);border-color:transparent}
+.wp-r{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px}
+.wp-n{font-weight:700;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wp-tag{font-size:10px;padding:0 5px;border-radius:4px;background:rgba(0,0,0,.06);color:var(--muted);flex-shrink:0}
+.wp-t{margin-left:auto;font-size:11px;color:var(--muted);flex-shrink:0;white-space:nowrap}
+.wp-b{font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;flex-shrink:0}.wp-b.run{background:#e3f4ea;color:#1a8f4c}.wp-b.idle{background:#fdf0e1;color:#c06a12}.wp-b.done{background:var(--bg-sub);color:var(--muted)}
+.wp-k{font-size:11px;color:var(--muted)}
+.wp-d{font-size:12px;color:var(--ink);line-height:1.45;word-break:break-all}.wp-d.none{color:var(--muted)}.wp-d .pct{font-weight:700;color:var(--accent);white-space:nowrap}
+.wp-s{font-size:11px;font-weight:700;color:var(--muted);margin:10px 2px 6px}
 /* MD */
 .mdh{display:flex;align-items:center;gap:8px;min-width:0}.mdi{width:28px;height:28px;border-radius:8px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .mdh h2{margin:0;font-size:12px;font-weight:700}.mdh p{margin:2px 0 0;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -336,7 +329,8 @@ mark.hl{background:#ffe38a;color:#2d1e24;border-radius:2px;padding:0 1px}mark.hl
  .bubble pre,.bubble table{max-width:100%;overflow-x:auto}
  .imgs img,.doc,.fchip,.quote .qt{max-width:100%}
  .quote{min-width:0}
- #skillModal,#workModal{align-items:flex-end;padding:0}
+ #skillModal{align-items:flex-end;padding:0}
+ #workChip .lb{display:none} /* 폰: 「● N ▲」만 */
  .skbox{max-width:none;border-radius:16px 16px 0 0;max-height:75vh;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
  .sk{padding:11px 12px}
  #mnav{height:56px;flex-shrink:0;background:var(--bg-panel);border-top:1px solid var(--border-color);align-items:stretch;padding-bottom:env(safe-area-inset-bottom);z-index:30}

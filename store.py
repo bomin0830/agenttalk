@@ -303,9 +303,9 @@ def clear_typing(key, mid=None):
     write_json(p, d)
 
 
-# ---- master 가 등록한 백그라운드 일(화면 「진행」 세션 창 아래 「등록한 작업」) -------------------------
-# 실제 켜진 세션·서브에이전트는 sessions.py 가 ps·meta.json 으로 본다. 여기는 master 서브에이전트처럼 다른 방 일을
-# 대신 돌릴 때 그 방에도 보이게 at.py work 로 등록한 것: docs/rooms/.work.json, 24시간 지나면 빠짐
+# ---- at.py work 로 등록한 백그라운드 일(화면 「진행」 창의 master 한 줄) ---------------------------------
+# 실제 켜진 세션은 sessions.py 가 ps·lsof 로 본다. 여기는 master 가 지금 하는 일을 at.py work 로 등록한 것:
+# docs/rooms/.work.json, 24시간 지나면 빠짐
 LIVE_MAX = 24 * 3600
 WORK = os.path.join(ROOMS, ".work.json")
 
@@ -435,6 +435,8 @@ def summary(key, works=None):
     pending = [m for m in ms if m["type"] == "DECISION" and m["status"] == "PENDING"]
     last = ms[-1] if ms else None
     unread = sum(1 for m in ms if m["id"] > read and m.get("role") != "user")
+    me = {key, os.path.basename(str((info.get("agent") or {}).get("worktree") or "").rstrip("/"))}  # 방 에이전트 이름(방 키 또는 작업 폴더 이름)
+    rep = next((m for m in reversed(ms) if m["type"] == "REPORT" and m.get("role") == "agent" and m.get("from") in me), None)
     return {"key": key, "title": info.get("title", key), "fixed": bool(info.get("fixed")),
             "pinned": key in FIXED or bool(info.get("pinned")), "repos": info.get("repos", []),
             "jira": info.get("jira"), "agentState": (info.get("agent") or {}).get("state", "none"),
@@ -444,7 +446,9 @@ def summary(key, works=None):
             "preview": snippet(last) if last else "새 채팅방이 개설되었습니다.",
             "unread": unread, "pending": [{"id": m["id"], "title": re.sub(r"\s+", " ", m.get("title") or m.get("text") or "")[:80]} for m in pending],
             "agents": sorted({m.get("from") for m in ms if m.get("role") == "agent" and m.get("from")}),
-            "typing": [x["agent"] for x in typing(key)], "work": room_work(key, ms, works)}
+            "typing": [x["agent"] for x in typing(key)], "work": room_work(key, ms, works),
+            "report": {"text": first_line(rep.get("text"), 300), "pct": _pct(rep.get("progress")),
+                       "done": bool(rep.get("done")) or rep.get("stage") == "완료", "ts": rep["ts"], "stage": rep.get("stage") or ""} if rep else None}  # 「진행」 창 방 에이전트 한 줄
 
 
 def list_rooms():
