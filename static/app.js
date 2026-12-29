@@ -492,7 +492,7 @@ function quoteHtml(m) {
   return `<div class="quote" data-act="jump" data-id="${esc(q.id)}" title="클릭하여 원본 메시지로 이동">${q.image ? `<img src="${esc(imgSrc(m, q.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} ${esc(q.role === 'user' ? '나' : q.from)}에게 답장</div><div class="qt">${esc(q.text)}</div></div></div>`;
 }
 // ---------- 헤더 「● 진행 중」 칩 → 방 카드 팝오버: 방마다 카드 한 장 「지금 하는 일 한 줄 · 진행중 n%」 ----------
-// 데이터는 /api/rooms 의 방별 card(서버가 ps 로 켜진 세션을 5초마다 확인, 한 줄은 방 마지막 보고·레포 board-events 중 최근 것)
+// 데이터는 /api/rooms 의 방별 card(서버가 ps 로 켜진 세션을 5초마다 확인, 한 줄은 에이전트가 at.py now 로 적은 것, 없으면 진행 보고 주제 + 「중」)
 function elapsed(ms) {
   const min = Math.floor(Math.max(0, Date.now() - ms) / 60e3);
   if (min < 1) return '방금';
@@ -510,12 +510,13 @@ function chipHtml() {
   return `<span class="wdot ${on ? '' : 'off'}"></span>${on ? '진행 중' : '대기 중'}${car}`;
 }
 function renderWorkBtn() { const c = $('workChip'); if (c) { c.innerHTML = chipHtml(); c.classList.toggle('open', !$('workPop').classList.contains('hidden')); } }
-function wpCard(name, w, k) { // 방 카드 한 장: 이름 · N분째 / 한 줄 · 진행중 n%(모르면 % 없음)
-  const run = w.st === 'run', pct = run && w.pct != null ? ` ${Math.max(0, Math.min(100, +w.pct))}%` : '';
-  const tail = run ? `진행중${pct}` : '대기 중', t = w.text ? esc(czMask(w.text)) : '';
+function wpCard(name, w, k) { // 방 카드 한 장: 이름 · N분째 / 「○○ 중 · n%」(서버가 「중」까지 붙임, % 모르면 없음). 한 줄이 없으면 「진행중」/「대기 중」
+  const run = w.st === 'run', pct = run && w.pct != null ? `${Math.max(0, Math.min(100, +w.pct))}%` : '';
+  const t = run && w.text ? esc(czMask(w.text)) : '';
   const time = w.ts ? `<span class="wp-t" data-t="${w.ts}" data-run="${run ? 1 : ''}">${tAgo(w.ts, run)}</span>` : '';
+  const body = t ? `${t}${pct ? ` · <span class="pct">${pct}</span>` : ''}` : `<span class="pct">${run ? `진행중${pct ? ' ' + pct : ''}` : '대기 중'}</span>`;
   return `<div class="wp-c${k ? ' go' : ''}"${k ? ` data-act="wpOpen" data-k="${esc(k)}" title="이 방 열기"` : ''}><div class="wp-r"><span class="wdot ${run ? '' : 'off'}"></span><span class="wp-n">${esc(name)}</span>${time}</div>
-    <div class="wp-d${t ? '' : ' none'}">${t ? `${t} · ` : ''}<span class="pct">${tail}</span></div></div>`;
+    <div class="wp-d${t ? '' : ' none'}">${body}</div></div>`;
 }
 function renderWork(force) {
   if ($('workPop').classList.contains('hidden')) return;

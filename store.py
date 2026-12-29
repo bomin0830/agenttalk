@@ -372,6 +372,41 @@ def work_done(wid):
     return _work_edit(lambda d: d.pop(wid, None) is not None)
 
 
+# ---- 방 「지금 하는 일」(at.py now) ---------------------------------------------------
+# docs/rooms/<키>/now.json = {text, pct?, from, ts}. 에이전트가 일을 시작·단계가 바뀔 때 직접 적고, 끝나면 지운다(--clear).
+# 진행 칩 방 카드의 첫째 출처(sessions.card). 없거나 오래됐으면 보고 주제로 대신한다.
+NOW_MAX = 40
+
+
+def _now_path(key):
+    return os.path.join(room_dir(key), "now.json")
+
+
+def room_now(key):
+    d = read_json(_now_path(key), None)
+    return d if isinstance(d, dict) and str(d.get("text") or "").strip() else None
+
+
+def set_now(key, sender, text, pct=None):
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not text:
+        raise ValueError("empty")
+    text = re.sub(r"\s+중$", "", text)[:NOW_MAX]  # 화면이 「… 중」 을 붙이므로 끝 「중」 은 뺀다
+    d = {"text": text, "from": sender, "ts": now().isoformat(timespec="seconds")}
+    if _pct(pct) is not None:
+        d["pct"] = _pct(pct)
+    write_json(_now_path(key), d)
+    return d
+
+
+def clear_now(key):
+    try:
+        os.remove(_now_path(key))
+        return True
+    except FileNotFoundError:
+        return False
+
+
 def _pct(v):
     """0~100 정수, 숫자가 아니면(NaN 등 포함) None."""
     if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
@@ -448,7 +483,11 @@ def summary(key, works=None):
             "agents": sorted({m.get("from") for m in ms if m.get("role") == "agent" and m.get("from")}),
             "typing": [x["agent"] for x in typing(key)], "work": room_work(key, ms, works),
             "report": {"text": first_line(rep.get("text"), 300), "pct": _pct(rep.get("progress")),
-                       "done": bool(rep.get("done")) or rep.get("stage") == "완료", "ts": rep["ts"], "stage": rep.get("stage") or ""} if rep else None}  # 「진행」 창 방 에이전트 한 줄
+                       "done": bool(rep.get("done")) or rep.get("stage") == "완료", "ts": rep["ts"], "stage": rep.get("stage") or ""} if rep else None,  # 방 에이전트 마지막 보고
+            "reports": [{"from": m.get("from"), "text": first_line(m.get("text"), 300), "pct": _pct(m.get("progress")), "stage": m.get("stage") or "",
+                         "done": bool(m.get("done")) or m.get("stage") == "완료", "reply": bool(m.get("replyTo")), "ts": m["ts"]}
+                        for m in ms if m["type"] == "REPORT" and m.get("role") == "agent"][-40:],  # 진행 칩 대신 쓰기(sessions.card), 화면엔 안 보냄
+            "now": room_now(key)}
 
 
 def list_rooms():

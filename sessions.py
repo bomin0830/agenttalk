@@ -3,7 +3,7 @@
 켜짐 판단(실제 상태): `ps` 한 번으로 claude 프로세스를, `lsof -d cwd` 한 번으로 그 작업 폴더를 찾아 방에 붙인다
 (room.json agent.worktree 와 같거나, 폴더 이름이 방 키).
 방마다 카드 한 장(card): 방 에이전트 마지막 보고와 티켓 폴더 세션(예: backend/T-1229-1)의
-events_dir/<레포>-<폴더>.log 마지막 줄(설정했을 때) 중 가장 최근 것 한 줄 + 진행중 n%.
+events_dir/<레포>-<폴더>.log 마지막 줄(설정했을 때). 한 줄 = 에이전트가 at.py now 로 적은 「지금 하는 일」, 없으면 진행 보고 주제 + 「중」.
 세션 목록은 SCAN_TTL 초 동안 캐시(3초마다 오는 /api/rooms 가 매번 ps 를 돌리지 않게).
 """
 import os, re, subprocess, threading, time
@@ -95,16 +95,6 @@ def _last_line(path):
     return _logs[path][2]
 
 
-def one_line(s, n=60):
-    """보고 글 → 한 줄: 첫 줄, 앞의 「[MM-DD …] 워크스페이스 —」 머리 빼고, 「(80%)」 빼고, n 자.
-    「주제 — 내용」 은 자르지 않는다(주제만으로는 「I4」「끝」처럼 무슨 일인지 모르는 때가 많음)."""
-    s = next((l.strip() for l in str(s or "").splitlines() if l.strip()), "")
-    if s.startswith("[") and " — " in s:
-        s = s.split(" — ", 1)[1]
-    s = re.sub(r"\s*\(\d{1,3}%\)", "", s).strip()
-    return s[:n] + ("…" if len(s) > n else "")
-
-
 def _epoch(iso):
     try:
         return int(datetime.fromisoformat(iso).timestamp())
@@ -122,10 +112,35 @@ def _log_ts(mmdd_hm):
         return None
 
 
+TOPIC_MAX = 40
+
+
+def topic(s, n=TOPIC_MAX):
+    """보고 글 → 「지금 하는 일」 주제: 첫 줄에서 머리(「[…] 워크스페이스 —」·「[…]」)를 빼고 「—」 앞만(없으면 첫 문장), n 자.
+    「이어서 ○○ 시작」 은 「○○」 만. 대화·답장 꼬리는 쓰지 않는다."""
+    s = next((l.strip() for l in str(s or "").splitlines() if l.strip()), "")
+    if s.startswith("[") and " — " in s and "]" in s.split(" — ", 1)[0]:
+        head, rest = s.split(" — ", 1)
+        if re.match(r"^\[[^\]]*\]\s*[\w.\-]+(?:\s*/\s*[\w.\-]+)*$", head):  # 「[12-29 KST] backend/PROJ-1 — …」 머리
+            s = rest
+    s = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", s)  # 「[12-29 추가 반영]」
+    s = re.split(r"\s*—\s*", s, 1)[0]
+    s = re.split(r"(?<=[.!?。])\s|[.!?。]$", s, 1)[0]
+    s = re.sub(r"\s*\(\d{1,3}%\)", "", s).strip().rstrip(":：,·.!?。").strip()
+    s = re.sub(r"^이어서\s+", "", s)
+    s = re.sub(r"(?:\s+|\s*(?:을|를)\s*)시작(?:합니다|했습니다|함)?$", "", s).strip()
+    return s[:n].rstrip() + ("…" if len(s) > n else "")
+
+
+def _doing(t):
+    """주제 → 「… 중」(이미 「중」 으로 끝나면 그대로)."""
+    return t if not t or t.endswith("중") else t + " 중"
+
+
 def _log_now(label, d):
-    """티켓 폴더 세션의 board-events 마지막 줄 → {text, pct, st, ts, stage}. 로그 이름은 <저장소>-<폴더> 또는 <저장소>_<폴더>."""
+    """티켓 폴더 세션의 board-events 마지막 줄 → {from, text(주제만), pct, done, cand, ts}. 로그 이름은 <저장소>-<폴더> 또는 <저장소>_<폴더>."""
     if not store.EVENTS_DIR:
-        return {"text": "", "pct": None, "st": "run", "ts": None, "stage": ""}
+        return None
     paths = [os.path.join(store.EVENTS_DIR, f"{n}{sep}{d}.log") for n in [label] + LOG_ALIAS.get(label, []) for sep in "-_"]
     paths = sorted((p for p in paths if os.path.isfile(p)), key=os.path.getmtime, reverse=True)[:1]  # 여럿이면 가장 최근에 쓴 것
     for path in paths:
@@ -137,27 +152,54 @@ def _log_now(label, d):
             break
         body = " | ".join(p[4:-1]) if len(p) > 5 else p[4]
         m = re.search(r"\((\d{1,3})%\)", body)
-        return {"text": one_line(body), "pct": min(100, int(m.group(1))) if m else None,
-                "st": "done" if "완료" in (p[1], p[3]) else "run", "ts": _log_ts(p[0]), "stage": p[3]}
-    return {"text": "", "pct": None, "st": "run", "ts": None, "stage": ""}
+        done = "완료" in (p[1], p[3])
+        return {"from": os.path.basename(path)[:-4], "text": topic(body), "pct": min(100, int(m.group(1))) if m else None,
+                "done": done, "cand": p[1] == "진행" and not done, "ts": _log_ts(p[0])}
+    return None
+
+
+def _cand(rp):
+    """방 보고 중 「지금 하는 일」 로 쓸 수 있는 것: 끝나지 않았고, 「--stage 진행」 이거나 %가 있는 비답장 보고.
+    사용자 글에 답한 보고(단계 없음·기획 등)는 대화라 쓰지 않는다."""
+    return not rp["done"] and (rp["stage"] == "진행" or (rp["pct"] is not None and not rp["reply"]))
 
 
 def card(r, sess):
-    """방 카드 하나 {text, pct, st: run|idle, ts, alive}. r = store.summary 결과, sess = 그 방의 켜진 세션 목록.
-    한 줄 = 방 에이전트 마지막 보고(단계 무관)와 그 방 레포 세션 board-events 마지막 줄 중 가장 최근 것.
-    진행중 = 켜진 세션이 있고, 가장 최근 기록이 STALE 초 안이고, 그 기록이 완료가 아닐 때. % = 마지막 보고가 완료가 아니면 그 보고의 %."""
-    rep = r.get("report")
-    items = [{"text": one_line(rep["text"]), "ts": _epoch(rep["ts"]), "done": rep["done"]}] if rep else []
+    """방 카드 하나 {text, pct, st: run|idle, ts, alive, src}. r = store.summary 결과, sess = 그 방의 켜진 세션 목록.
+    1) 에이전트가 적은 now.json(at.py now) — STALE 초 안이고, 그 뒤 같은 이름의 완료 보고가 없을 때.
+    2) 없으면 보내는 이마다 마지막 「진행」/「완료」 보고를 보고, 아직 진행인 것 중 가장 최근(STALE 초 안) 보고의 주제 + 「중」.
+       레포 세션 board-events 마지막 줄도 같은 방식(주제만). % = 그 보고의 %, 없으면 STALE 안 (끝나지 않은 이의) 마지막 %.
+    진행중 = 켜진 세션이 있고 한 줄이 있을 때. 그 밖엔 대기 중(한 줄·% 없음)."""
+    t0 = time.time()
+    reps = [dict(x, ts=_epoch(x["ts"])) for x in (r.get("reports") or [])]
+    reps = [x for x in reps if x["ts"]]
+    last = max((x["ts"] for x in reps), default=None)
+    out = {"text": "", "pct": None, "st": "idle", "ts": last, "alive": len(sess), "src": ""}
+    if not sess:
+        return out
+    nw = r.get("now")
+    if nw:
+        ts = _epoch(nw.get("ts"))
+        later_done = any(x["done"] and x["from"] == nw.get("from") and x["ts"] > (ts or 0) for x in reps)
+        if ts and 0 <= t0 - ts + 60 <= STALE + 60 and not later_done:
+            return dict(out, text=_doing(str(nw["text"])[:store.NOW_MAX]), pct=store._pct(nw.get("pct")), st="run", ts=ts, src="now")
+    per = {}  # 보내는 이 → 마지막 진행·완료 기록
+    for x in reps:
+        if x["done"] or _cand(x):
+            per[x["from"]] = {"text": topic(x["text"]), "done": x["done"], "ts": x["ts"], "pct": x["pct"]}
     for s in sess:
         if not s["main"]:
             w = _log_now(s["label"], s["dir"])
-            if w["ts"]:
-                items.append({"text": w["text"], "ts": w["ts"], "done": w["st"] == "done"})
-    items = [x for x in items if x["ts"]]
-    top = max(items, key=lambda x: x["ts"]) if items else None
-    run = bool(sess and top and not top["done"] and time.time() - top["ts"] <= STALE)
-    return {"text": top["text"] if top else "", "ts": top["ts"] if top else None, "st": "run" if run else "idle",
-            "pct": rep.get("pct") if run and rep and not rep["done"] else None, "alive": len(sess)}
+            if w and w["ts"] and (w["done"] or w["cand"]) and (w["from"] not in per or per[w["from"]]["ts"] <= w["ts"]):
+                per[w["from"]] = {"text": w["text"], "done": w["done"], "ts": w["ts"], "pct": w["pct"]}
+    live = [v for v in per.values() if not v["done"] and v["text"] and -60 <= t0 - v["ts"] <= STALE]
+    if not live:
+        return out
+    top = max(live, key=lambda v: v["ts"])
+    pct = top["pct"] if top["pct"] is not None else next(  # 한 줄을 준 보고의 %, 없으면 6시간 안 마지막 %(그 뒤 같은 이의 완료가 없는 것)
+        (x["pct"] for x in reversed(reps) if not x["done"] and x["pct"] is not None and t0 - x["ts"] <= STALE
+         and not (per.get(x["from"], {}).get("done") and per[x["from"]]["ts"] >= x["ts"])), None)
+    return dict(out, text=_doing(top["text"]), pct=pct, st="run", ts=top["ts"], src="report")
 
 
 def _scan():

@@ -19,6 +19,8 @@
   at.py work start --room PROJ-1 --from master --title "…" [--reply <글 id>]   # 백그라운드 일(서브에이전트 등)을 화면 「진행」 목록에 올림 → 작업 id 출력
   at.py work progress --id <작업 id> --pct 40      # 진행률(0~100) 표시
   at.py work done --id <작업 id>                   # 목록에서 뺌(안 해도 24시간 지나면 빠짐)
+  at.py now --room PROJ-1 --from <이름> --text "<지금 하는 일, 40자까지>" [--pct N]   # 방 머리 진행 칩 카드 「○○ 중 · n%」(docs/rooms/<키>/now.json)
+  at.py now --room PROJ-1 --clear                  # 끝나면 지움(안 지워도 6시간 지나거나 같은 이름 완료 보고가 오면 안 보임)
   at.py rooms                                     # 방 목록(요약)
   at.py master-rewatch [--dry-run]                # master 터미널에 「감시 다시 켜라」(화면 [감시 켜기]가 씀, 1분 연타 방지)
   at.py master-start                              # Orca 없이: master(총괄 비서)를 tmux 로 띄움
@@ -534,6 +536,7 @@ CLAUDE_LOCAL = """<!-- at.py launch 가 만든 파일. 규칙 본문은 복사�
 - 방 폴더: {room}
 - 다룰 레포(기본 워크스페이스): {repos}
 - 보고: `python3 {at} post --room {key} --from {key} --type REPORT --text "…"`
+- 진행 칩 상태: 일을 시작하거나 단계가 바뀔 때 `python3 {at} now --room {key} --from {key} --text "<지금 하는 일 한 줄>" --pct N`, 끝나면 `python3 {at} now --room {key} --clear`
 - 사용자 글 받기: Bash `run_in_background: true`로 `python3 {at} watch --room {key} --name agent --until-event`. 끝났다는 알림이 오면 출력 파일을 읽어 처리하고 같은 명령을 다시 켠다(Monitor는 30분마다 만료돼 재무장 턴이 토큰을 쓰므로 쓰지 않는다)
 {free}"""
 FREE_LINE = ("- 허락 없이 바로 되는 것: 파일 읽기는 Read 도구로(cat·변수·`&&` 묶음 쓰지 않기), at.py 는 `python3 {at} <명령> …` 한 줄로 실행(앞에 cd·변수 붙이지 않기){plan}."
@@ -1119,6 +1122,12 @@ def main():
     w.add_argument("--reply", help="관련 사용자 글 id(누르면 그 글로 이동, 사용자가 그 글을 중단하면 목록에서 빠짐)")
     w.add_argument("--id", dest="wid")
     w.add_argument("--pct", type=int)
+    x = sp.add_parser("now", help="방 진행 칩 「지금 하는 일」 적기·지우기")
+    x.add_argument("--room", required=True)
+    x.add_argument("--from", dest="sender", help="적는 이 이름(같은 이름의 완료 보고가 오면 안 보임). --text 와 함께 필요")
+    x.add_argument("--text")
+    x.add_argument("--pct", type=int)
+    x.add_argument("--clear", action="store_true")
     sp.add_parser("rooms")
     x = sp.add_parser("master-rewatch")
     x.add_argument("--dry-run", action="store_true", help="보내지 않고 찾은 master 터미널만 출력")
@@ -1205,6 +1214,17 @@ def main():
                 sys.exit(f"작업 없음(끝났거나 24시간 지남): {a.wid}")
         else:
             print("끝" if store.work_done(a.wid) else "이미 없음")
+    elif a.cmd == "now":
+        key = store.resolve(a.room)
+        if not store.KEY_RE.match(key) or not os.path.isdir(store.room_dir(key)):
+            sys.exit(f"방 없음: {key}")
+        if a.clear:
+            print("지움" if store.clear_now(key) else "이미 없음")
+        elif not (a.text or "").strip() or not a.sender:
+            sys.exit("now 에는 --from 과 --text, 또는 --clear 가 필요합니다")
+        else:
+            d = store.set_now(key, a.sender, a.text, a.pct)
+            print("지금 하는 일:", d["text"] + (f" {d['pct']}%" if "pct" in d else ""))
     elif a.cmd == "rooms":
         for r in store.list_rooms():
             print(r["key"], r["title"], f"안읽음 {r['unread']}", f"결정 {len(r['pending'])}")

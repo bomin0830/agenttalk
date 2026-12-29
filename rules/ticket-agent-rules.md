@@ -23,6 +23,7 @@
 - 답: `--type TEXT --reply <글 id> --text "…"`
 - 진행: `--type REPORT --stage <단계> --progress 40 --text "<주제> — <무엇+상태>" [--doc <md>] [--image /abs.png] [--file /abs/파일(20MB까지)]`
 - 끝: `--type REPORT --done`
+- 일을 시작하거나 단계가 바뀔 때 `python3 at.py now --room <키> --from <이름> --text "<지금 하는 일 한 줄>" --pct N`으로 방 머리 진행 칩 상태(「○○ 중 · n%」)를 갱신하고, 끝나면 `python3 at.py now --room <키> --clear`.
 - 질문: `--type QUESTION` / 사용자가 직접 할 일(로그인 등): `--type QUESTION --badge todo`
 - 결정: `--type DECISION --title "<무엇을 정할지>" --text "<배경>" --option "A|<라벨>|권장|<이유>" --option "B|<라벨>"`. 여러 개를 함께 고를 수 있으면 `--multi`.
 - 확인 요청(결과 확인 등): `--type DECISION --badge check --title "…"`

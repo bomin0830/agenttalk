@@ -666,6 +666,7 @@ class H(BaseHTTPRequestHandler):
             rooms, sess = with_avatars(store.list_rooms()), sessions.room_sessions()  # sess: 그 방의 실제 켜진 세션(5초 캐시)
             for r in rooms:
                 r["card"] = sessions.card(r, sess.get(r["key"], []))  # 방 카드 한 장: 지금 하는 일 한 줄 · 진행중 n%
+                r.pop("reports", None), r.pop("now", None)  # 카드 계산용(화면엔 안 보냄)
             return self._json(200, {"rooms": rooms, "now": store.now().isoformat(timespec="seconds"), "nowTs": int(time.time())})
         m = re.match(r"^/api/rooms/([^/]+)/(messages|docs)$", path)
         if m:
