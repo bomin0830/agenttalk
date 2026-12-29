@@ -117,6 +117,7 @@ async function loadRooms() {
     const j = await api('/api/rooms');
     S.rooms = j.rooms;
     notifyNew(j.rooms);
+    renderWorkBtn(); renderWork(false);
     if (!S.active || !S.rooms.some(r => r.key === S.active)) {
       const first = filtered()[0];
       if (S.active && !S.rooms.some(r => r.key === S.active)) S.active = null;
@@ -211,7 +212,6 @@ function renderChat(scroll) {
   const more = S.msgs.length - list.length;
   const dg = decGroups(), byId = Object.fromEntries(S.msgs.map(m => [m.id, m]));
   const ordered = list.map(m => byId[dg.slot[m.id]] || m); // 묶음 안은 올린 순서(파일 순서)로
-  LIVE = liveIds();
   box.innerHTML = (more > 0 ? `<button class="more" data-act="showAll">이전 메시지 ${more}개 더 보기</button>` : '') + ordered.map(m => msgHtml(m, dg.of[m.id])).join('') + S.typing.map(typingHtml).join('');
   renderReply();
   czRender();
@@ -490,32 +490,47 @@ function quoteHtml(m) {
   const q = m.quote;
   return `<div class="quote" data-act="jump" data-id="${esc(q.id)}" title="클릭하여 원본 메시지로 이동">${q.image ? `<img src="${esc(imgSrc(m, q.image))}" alt="">` : ''}<div style="min-width:0"><div class="qn">${icon('reply')} ${esc(q.role === 'user' ? '나' : q.from)}에게 답장</div><div class="qt">${esc(q.text)}</div></div></div>`;
 }
-// 「진행」 보고는 24시간 안이면 「진행 중… N분」으로 센다. 같은 사람이 같은 일(replyTo 같음, 한쪽에 replyTo 없으면 같은 일로 봄)에
-// 새 보고(완료 등)를 올리거나, 사용자가 그 일을 중단하면 멈춤. 다른 일의 완료 보고로는 멈추지 않는다.
-const LIVE_MAX = 24 * 3600e3;
-let LIVE = new Set();
-function liveIds() {
-  const live = new Set(), open = [];
-  for (const m of S.msgs) {
-    for (const p of open) {
-      if (!live.has(p.id)) continue;
-      const same = !p.replyTo || !m.replyTo || m.replyTo === p.replyTo;
-      if ((m.role === 'agent' && m.type === 'REPORT' && m.from === p.from && same) || (m.kind === 'stop' && p.replyTo && m.stopRef === p.replyTo)) live.delete(p.id);
-    }
-    if (m.role === 'agent' && m.type === 'REPORT' && m.stage === '진행' && !m.done && Date.now() - new Date(m.ts) < LIVE_MAX) { live.add(m.id); open.push(m); }
-  }
-  return live;
-}
 function elapsed(ts) {
   const min = Math.floor(Math.max(0, Date.now() - new Date(ts)) / 60e3);
   return min < 1 ? '방금' : min < 60 ? `${min}분` : `${Math.floor(min / 60)}시간${min % 60 ? ` ${min % 60}분` : ''}`;
 }
-// 목록을 다시 그리지 않고 진행 시간 글자만 바꾼다
+// ---------- 진행 중인 작업 모달(전송 위 「진행」 버튼): 데이터는 /api/rooms 의 방별 work(3초 갱신에 같이 옴, 추가 요청 없음) ----------
+const WK_KIND = {report: '진행 보고', typing: '답장 작성 중', work: '백그라운드'};
+const wkEl = ts => { const e = elapsed(ts); return e === '방금' ? '방금 시작' : e + '째'; };
+const workCount = () => S.rooms.reduce((n, r) => n + (r.work || []).length, 0);
+let WK_SIG = '';
+function renderWorkBtn() {
+  const n = workCount(), b = $('workBadge');
+  b.textContent = n > 99 ? '99+' : n; b.classList.toggle('hidden', !n);
+  $('workBtn').classList.toggle('on', !!n);
+  $('workBtn').title = n ? `진행 중인 작업 ${n}개 보기` : '지금 진행 중인 작업 없음';
+}
+function wkRow(r, w) {
+  const pct = w.pct != null ? Math.max(0, Math.min(100, +w.pct)) : null;
+  return `<button class="wk" data-act="gotoWork" data-k="${esc(r.key)}" data-id="${esc(w.msg || '')}" title="${esc(czMask(w.title))}">
+   <span class="l1"><span class="ti">${esc(czMask(w.title))}</span><span class="wel" data-ts="${esc(w.ts)}">${wkEl(w.ts)}</span></span>
+   <span class="l2"><span class="who">${esc(w.from)}</span><span class="kd">${WK_KIND[w.kind] || ''}</span>${pct != null ? `<span class="bar"><i style="width:${pct}%"></i></span><span class="pct">${pct}%</span>` : ''}</span></button>`;
+}
+function renderWork(force) {
+  if ($('workModal').classList.contains('hidden')) return;
+  const last = r => r.work.reduce((t, w) => w.ts > t ? w.ts : t, '');
+  const rooms = S.rooms.filter(r => (r.work || []).length).sort((a, b) => ((b.key === S.active) - (a.key === S.active)) || last(b).localeCompare(last(a)));
+  const sig = JSON.stringify([S.active, rooms.map(r => [r.key, r.work])]);
+  if (!force && sig === WK_SIG) return;
+  WK_SIG = sig;
+  $('workList').innerHTML = rooms.length ? rooms.map(r => `<div class="wk-g"><span class="k">[${esc(r.fixed ? '고정' : r.key)}]</span> ${esc(r.title)}${r.key === S.active ? '<span class="cur">· 지금 방</span>' : ''}</div>` + r.work.map(w => wkRow(r, w)).join('')).join('')
+    : '<div class="empty">지금 진행 중인 작업이 없어요</div>';
+}
+function openWork() { $('workModal').classList.remove('hidden'); renderWork(true); loadRooms(); }
+const closeWork = () => $('workModal').classList.add('hidden');
+async function gotoWork(key, id) {
+  closeWork(); setMv('chat');
+  await selectRoom(key);
+  if (id && S.active === key) jump(id);
+}
+// 모달을 다시 그리지 않고 진행 시간 글자만 바꾼다
 function tickLive() {
-  document.querySelectorAll('#msgs .stage.live').forEach(el => {
-    if (Date.now() - new Date(el.dataset.ts) >= LIVE_MAX) { el.className = 'stage'; el.textContent = '진행'; return; }
-    el.querySelector('.el').textContent = elapsed(el.dataset.ts);
-  });
+  document.querySelectorAll('#workList .wel').forEach(el => { el.textContent = wkEl(el.dataset.ts); });
 }
 const TYPE_LABEL = {REPORT: '보고', QUESTION: '질문', DECISION: '결정 요청', TEXT: ''};
 function msgHtml(m, g) {
@@ -528,7 +543,7 @@ function msgHtml(m, g) {
     return `<div class="msg me" id="msg-${id}"><div class="col"><div class="tline">${'<div class="bubble b-user">' + quoteHtml(m) + richText(m.text) + imgsHtml(m) + filesHtml(m) + docCards(m) + '</div>'}<span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">${repBtn}${time}</span></div></div></div>`;
   }
   const lbl = m.type === 'QUESTION' && m.badge === 'todo' ? '할 것' : m.type === 'DECISION' && m.badge === 'check' ? '확인 요청' : TYPE_LABEL[m.type];
-  const stage = !m.stage ? '' : LIVE.has(m.id) ? `<span class="stage live" data-ts="${esc(m.ts)}">진행 중<span class="ell" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span> <b class="el">${elapsed(m.ts)}</b></span>` : `<span class="stage">${esc(m.stage)}</span>`;
+  const stage = m.stage && m.stage !== '진행' ? `<span class="stage">${esc(m.stage)}</span>` : ''; // 「진행」 경과 시간은 전송 위 「진행」 모달에서만 보인다
   const nm = `<div class="nm">${esc(m.from)}${lbl ? `<span class="typ ${m.type === 'QUESTION' ? 'q' : ''}">${lbl}</span>` : ''}${stage}${m.done ? '<span class="stage">완료</span>' : ''}</div>`;
   let body;
   if (m.type === 'DECISION') body = decisionHtml(m, g);
@@ -1325,6 +1340,7 @@ document.addEventListener('click', e => {
     latestShot, send,
     openSkills, closeSkills, pickSkill: () => pickSkill(el.dataset.n), slashPick: () => slashPick(el.dataset.n),
     closeSkillsBg: () => { if (e.target === el) closeSkills(); },
+    openWork, closeWork, gotoWork: () => gotoWork(el.dataset.k, el.dataset.id), closeWorkBg: () => { if (e.target === el) closeWork(); },
     showAll: () => { S.showAll = true; renderChat(false); },
     zoom: () => { const z = document.createElement('div'); z.id = 'zoom'; z.innerHTML = `<img src="${esc(el.src)}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); },
     openAdd, closeAdd: () => $('addModal').classList.add('hidden'), confirmAdd,
@@ -1365,6 +1381,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if ($('zoom')) return $('zoom').remove();
     if (!$('skillModal').classList.contains('hidden')) return closeSkills();
+    if (!$('workModal').classList.contains('hidden')) return closeWork();
     if (S.jira.open) { S.jira.open = false; return renderChat(false); }
     if (!$('addModal').classList.contains('hidden')) return $('addModal').classList.add('hidden');
     if (!$('leaveModal').classList.contains('hidden')) return $('leaveModal').classList.add('hidden');

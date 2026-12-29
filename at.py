@@ -16,6 +16,9 @@
   at.py merge --into T-1204 [--title "…"] T-1204-1 T-1204-2   # 갈라진 같은 작업 방 합치기(옛 키는 별칭)
   at.py pin --room WPN-x --msg <메시지 id> [--from 이름]   # 그 글을 방 공지로 고정(방마다 1개, 있던 공지는 바뀜)
   at.py unpin --room WPN-x                        # 방 공지 해제
+  at.py work start --room PROJ-1 --from master --title "…" [--reply <글 id>]   # 백그라운드 일(서브에이전트 등)을 화면 「진행」 목록에 올림 → 작업 id 출력
+  at.py work progress --id <작업 id> --pct 40      # 진행률(0~100) 표시
+  at.py work done --id <작업 id>                   # 목록에서 뺌(안 해도 24시간 지나면 빠짐)
   at.py rooms                                     # 방 목록(요약)
   at.py master-rewatch [--dry-run]                # master 터미널에 「감시 다시 켜라」(화면 [감시 켜기]가 씀, 1분 연타 방지)
   at.py master-start                              # Orca 없이: master(총괄 비서)를 tmux 로 띄움
@@ -1108,6 +1111,14 @@ def main():
     x.add_argument("--from", dest="sender", default="agent")
     x = sp.add_parser("unpin", help="방 공지 해제")
     x.add_argument("--room", required=True)
+    w = sp.add_parser("work", help="백그라운드 일을 화면 「진행」 목록에 올리기·진행률·끝내기")
+    w.add_argument("op", choices=("start", "progress", "done"))
+    w.add_argument("--room")
+    w.add_argument("--from", dest="sender", default="agent")
+    w.add_argument("--title")
+    w.add_argument("--reply", help="관련 사용자 글 id(누르면 그 글로 이동, 사용자가 그 글을 중단하면 목록에서 빠짐)")
+    w.add_argument("--id", dest="wid")
+    w.add_argument("--pct", type=int)
     sp.add_parser("rooms")
     x = sp.add_parser("master-rewatch")
     x.add_argument("--dry-run", action="store_true", help="보내지 않고 찾은 master 터미널만 출력")
@@ -1177,6 +1188,23 @@ def main():
             except ValueError:
                 sys.exit(f"고정할 수 없는 글: {a.msg}")
             print("공지 고정:", n["id"], n["text"].split("\n")[0][:60])
+    elif a.cmd == "work":
+        if a.op == "start":
+            if not a.room or not a.title:
+                sys.exit("work start 에는 --room 과 --title 이 필요합니다")
+            key = store.resolve(a.room)
+            if not store.KEY_RE.match(key) or not os.path.isdir(store.room_dir(key)):
+                sys.exit(f"방 없음: {key}")
+            print(store.work_start(key, a.sender, a.title, a.reply))
+        elif not a.wid:
+            sys.exit(f"work {a.op} 에는 --id 가 필요합니다")
+        elif a.op == "progress":
+            if a.pct is None:
+                sys.exit("work progress 에는 --pct 가 필요합니다")
+            if not store.work_progress(a.wid, a.pct):
+                sys.exit(f"작업 없음(끝났거나 24시간 지남): {a.wid}")
+        else:
+            print("끝" if store.work_done(a.wid) else "이미 없음")
     elif a.cmd == "rooms":
         for r in store.list_rooms():
             print(r["key"], r["title"], f"안읽음 {r['unread']}", f"결정 {len(r['pending'])}")

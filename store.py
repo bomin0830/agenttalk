@@ -303,6 +303,123 @@ def clear_typing(key, mid=None):
     write_json(p, d)
 
 
+# ---- 진행 중인 일(화면 「진행」 버튼 모달) ------------------------------------------
+# 세 가지를 모은다. 모두 이미 읽은 데이터나 작은 JSON 하나라 LLM·무거운 계산 없음.
+#  1) 아직 안 끝난 「진행」 보고(같은 사람이 같은 일에 새 보고를 올리거나 사용자가 중단하면 끝, 24시간까지)
+#  2) 「답장 입력중」(watch 가 기록한 것)
+#  3) at.py work 로 등록한 백그라운드 일(master 의 서브에이전트 등): docs/rooms/.work.json, 24시간 지나면 빠짐
+LIVE_MAX = 24 * 3600
+WORK = os.path.join(ROOMS, ".work.json")
+
+
+def _age(ts):
+    try:
+        return (now() - datetime.fromisoformat(ts)).total_seconds()
+    except (TypeError, ValueError):
+        return LIVE_MAX + 1
+
+
+def first_line(s, n=80):
+    s = (str(s or "").strip().split("\n") or [""])[0].strip()
+    return s[:n] + ("…" if len(s) > n else "")
+
+
+def live_reports(ms):
+    """fold() 목록에서 아직 진행 중인 「진행」 보고. 같은 사람이 같은 일(replyTo 같음, 한쪽에 replyTo 없으면 같은 일)에
+    새 보고(완료 등)를 올리거나 사용자가 그 일을 중단하면 끝. 다른 일의 완료 보고로는 끝나지 않는다."""
+    live, opened = set(), []
+    for m in ms:
+        for p in opened:
+            if p["id"] not in live:
+                continue
+            same = not p.get("replyTo") or not m.get("replyTo") or m.get("replyTo") == p.get("replyTo")
+            if (m.get("role") == "agent" and m["type"] == "REPORT" and m.get("from") == p.get("from") and same) or \
+               (m.get("kind") == "stop" and p.get("replyTo") and m.get("stopRef") == p.get("replyTo")):
+                live.discard(p["id"])
+        if m.get("role") == "agent" and m["type"] == "REPORT" and m.get("stage") == "진행" and not m.get("done") and _age(m.get("ts")) < LIVE_MAX:
+            live.add(m["id"])
+            opened.append(m)
+    return [p for p in opened if p["id"] in live]
+
+
+def work_items():
+    """등록된 백그라운드 일 중 24시간 안의 것 {id: {...}}."""
+    d = read_json(WORK, {})
+    if not isinstance(d, dict):  # 깨진 파일이면 비운 것으로 본다(목록·감시가 죽지 않게)
+        d = {}
+    out = {k: v for k, v in d.items() if isinstance(v, dict) and _age(v.get("ts")) < LIVE_MAX}
+    if out and os.path.exists(ALIASES):  # 방을 합쳤으면 옛 키로 등록한 일도 새 방으로
+        for v in out.values():
+            v["room"] = resolve(str(v.get("room") or ""))
+    return out
+
+
+def _work_edit(fn):
+    """.work.json 을 잠그고 고친다(여러 서브에이전트가 동시에 써도 안 겹치게). 지난 것은 이때 지운다."""
+    import fcntl
+    os.makedirs(ROOMS, exist_ok=True)
+    with open(WORK + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        d = work_items()
+        r = fn(d)
+        write_json(WORK, d)
+        return r
+
+
+def work_start(key, sender, title, reply=None):
+    t = now()
+    wid = "w" + t.strftime("%m%d%H%M%S") + "%04x" % random.randrange(65536)
+    item = {"room": key, "from": sender, "title": first_line(title, 120), "ts": t.isoformat(timespec="seconds")}
+    if reply:
+        item["reply"] = reply
+
+    def f(d):
+        d[wid] = item
+    _work_edit(f)
+    return wid
+
+
+def work_progress(wid, pct):
+    def f(d):
+        if wid not in d:
+            return False
+        d[wid]["pct"] = max(0, min(100, int(pct)))
+        return True
+    return _work_edit(f)
+
+
+def work_done(wid):
+    return _work_edit(lambda d: d.pop(wid, None) is not None)
+
+
+def _pct(v):
+    """0~100 정수, 숫자가 아니면(NaN 등 포함) None."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
+        return None
+    return max(0, min(100, int(v)))
+
+
+def room_work(key, ms, works=None, typ=None):
+    """방 하나의 진행 중인 일 목록 [{kind, id, from, title, ts, pct?, msg?}] (오래된 것부터)."""
+    by = {m["id"]: m for m in ms}
+    out = [{"kind": "report", "id": m["id"], "from": m.get("from") or "agent", "title": first_line(m.get("text")) or "진행",
+            "ts": m["ts"], "msg": m["id"], **({"pct": _pct(m.get("progress"))} if _pct(m.get("progress")) is not None else {})}
+           for m in live_reports(ms)]
+    out += [{"kind": "typing", "id": "t" + t["id"], "from": t["agent"], "title": "답장 작성: " + (snippet(by[t["id"]], 60) if t["id"] in by else ""),
+             "ts": t["ts"], "msg": t["id"]} for t in (typing(key) if typ is None else typ)]
+    stopped = {m.get("stopRef") for m in ms if m.get("kind") == "stop"}
+    for wid, w in (work_items() if works is None else works).items():
+        if w.get("room") != key or (w.get("reply") and w["reply"] in stopped):
+            continue
+        x = {"kind": "work", "id": wid, "from": w.get("from") or "agent", "title": w.get("title") or "작업", "ts": w["ts"]}
+        if w.get("reply") in by:
+            x["msg"] = w["reply"]
+        if _pct(w.get("pct")) is not None:
+            x["pct"] = _pct(w.get("pct"))
+        out.append(x)
+    return sorted(out, key=lambda x: x["ts"])
+
+
 def safe_name(name):
     """첨부 파일명 정리: 경로·제어문자 제거, 앞 점 제거, 길이 제한."""
     n = os.path.basename(str(name or "").replace("\\", "/"))
@@ -335,13 +452,14 @@ def snippet(m, n=80):
     return s[:n] + ("…" if len(s) > n else "")
 
 
-def summary(key):
+def summary(key, works=None):
     info = room_info(key) or {"key": key, "title": key}
     ms = fold(key)
     read = (read_json(os.path.join(room_dir(key), "read.json"), {}) or {}).get("lastRead", "")
     pending = [m for m in ms if m["type"] == "DECISION" and m["status"] == "PENDING"]
     last = ms[-1] if ms else None
     unread = sum(1 for m in ms if m["id"] > read and m.get("role") != "user")
+    typ = typing(key)
     return {"key": key, "title": info.get("title", key), "fixed": bool(info.get("fixed")),
             "pinned": key in FIXED or bool(info.get("pinned")), "repos": info.get("repos", []),
             "jira": info.get("jira"), "agentState": (info.get("agent") or {}).get("state", "none"),
@@ -351,18 +469,19 @@ def summary(key):
             "preview": snippet(last) if last else "새 채팅방이 개설되었습니다.",
             "unread": unread, "pending": [{"id": m["id"], "title": re.sub(r"\s+", " ", m.get("title") or m.get("text") or "")[:80]} for m in pending],
             "agents": sorted({m.get("from") for m in ms if m.get("role") == "agent" and m.get("from")}),
-            "typing": [x["agent"] for x in typing(key)]}
+            "typing": [x["agent"] for x in typ], "work": room_work(key, ms, works, typ)}
 
 
 def list_rooms():
     out = []
     if not os.path.isdir(ROOMS):
         return out
+    works = work_items()
     for k in sorted(os.listdir(ROOMS)):
         if k.startswith(".") or k == "_archive" or not KEY_RE.match(k):
             continue
         if os.path.isdir(os.path.join(ROOMS, k)):
-            out.append(summary(k))
+            out.append(summary(k, works))
     return out
 
 

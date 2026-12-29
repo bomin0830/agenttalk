@@ -42,6 +42,7 @@
  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
  <symbol id="i-drop" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9M3 21v-3l9-9M15 6l3-3 3 3-3 3"/></symbol>
  <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
+ <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
 </svg>
 
@@ -99,7 +100,10 @@
    </div>
    <div class="inrow">
     <textarea id="chatInput" rows="2" placeholder="에이전트에게 지시사항, 질문 답변을 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
-    <button id="sendBtn" class="acc" data-act="send"><svg class="i"><use href="#i-send"/></svg><span>전송</span></button>
+    <div class="sendcol">
+     <button id="workBtn" data-act="openWork" title="지금 진행 중인 작업(에이전트·서브에이전트) 보기"><svg class="i"><use href="#i-clock"/></svg><span>진행</span><b id="workBadge" class="hidden"></b></button>
+     <button id="sendBtn" class="acc" data-act="send"><svg class="i"><use href="#i-send"/></svg><span>전송</span></button>
+    </div>
    </div>
   </div>
  </section>
@@ -179,6 +183,13 @@
   <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="skillQ" type="text" placeholder="스킬 이름·설명 검색"></div>
   <div id="skillList"></div>
   <p class="sknote">고르면 입력창 맨 앞에 /스킬이름 이 들어갑니다. 보내기는 직접 하세요.</p>
+ </div>
+</div>
+<div id="workModal" class="modal hidden" data-act="closeWorkBg">
+ <div class="mbox skbox" role="dialog" aria-modal="true" aria-labelledby="workTitle">
+  <div class="skh"><h3 id="workTitle">진행 중인 작업</h3><button class="x" data-act="closeWork" title="닫기 (ESC)"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div id="workList"></div>
+  <p class="sknote">에이전트의 「진행」 보고, 답장 작성 중, 백그라운드 일(at.py work)을 모았습니다. 퍼센트는 에이전트가 알려 준 경우에만 보입니다. 누르면 그 방·글로 이동합니다.</p>
  </div>
 </div>
 <div id="toasts"></div>
