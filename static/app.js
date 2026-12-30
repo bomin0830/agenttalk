@@ -130,7 +130,7 @@ async function loadRooms() {
 // ---------- 방 ----------
 async function selectRoom(key) {
   if (S.active !== key) {
-    clearTimeout(draftTimer); saveDraft(S.active); closeSearch(false);
+    clearTimeout(draftTimer); saveDraft(S.active); closeSearch(false); closeArts();  // 앞 방 Artifact 목록이 새 방에 남지 않게
     S.extra = null; S.msgsSig = ''; S.showAll = false; S.docSig = ''; S.docIdx = 0;
     S.jira.open = false;
     CZ.seen = null; CZ.q = []; CZ.anim.clear();
@@ -1360,6 +1360,34 @@ function pickSkill(name) {
   saveDraft();
 }
 
+// ---------- Artifact 목록: 지금 방이 만든 claude.ai/artifact 링크(방 메시지·방 폴더 문서), 누르면(제목·「Chrome에서 열기」) 서버 맥의 Chrome으로 바로 열기 ----------
+function artFiltered() {
+  const qs = $('artQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return (S.arts || []).filter(x => { const h = (x.title + ' ' + x.ctx + ' ' + x.src + ' ' + x.id).toLowerCase(); return qs.every(q => h.includes(q)); });
+}
+function renderArts() {
+  const box = $('artList');
+  if (!S.arts) { box.innerHTML = '<div class="empty">불러오는 중…</div>'; return; }
+  const list = artFiltered();
+  box.innerHTML = list.length ? list.map((x, i) => `<div class="sk ska ${i === 0 ? 'on' : ''}"><a class="skm" href="${esc(x.url)}" target="_blank" rel="noopener" data-act="openArt" data-u="${esc(x.url)}" title="Chrome에서 열기: ${esc(x.url)}"><b>${esc(x.title)}</b><span class="src">${esc(x.when)} · ${esc(x.src)}</span><p>${esc(x.ctx)}</p></a><button class="skins" data-act="openArt" data-u="${esc(x.url)}" title="Chrome에서 열기">Chrome에서 열기</button></div>`).join('')
+    : `<div class="empty">${S.arts.length ? '맞는 Artifact가 없습니다.' : '이 방에서 만든 Artifact가 없습니다.'}</div>`;
+}
+async function openArts() {
+  const room = S.active;
+  if (S.artRoom !== room) S.arts = null;  // 다른 방 목록은 보이지 않게
+  S.artRoom = room;
+  $('artQ').value = ''; $('artModal').classList.remove('hidden'); renderArts();
+  if (!matchMedia('(max-width:768px)').matches) $('artQ').focus();
+  try { const r = (await api('/api/artifacts?room=' + enc(room))).artifacts || []; if (S.artRoom !== room) return; S.arts = r; } catch (e) { if (S.artRoom !== room) return; if (!S.arts) { $('artList').innerHTML = `<div class="empty">목록을 못 불러왔습니다: ${esc(e.message)}</div>`; return; } }
+  if (!$('artModal').classList.contains('hidden')) renderArts();
+}
+const closeArts = () => $('artModal').classList.add('hidden');
+async function openChrome(url) {  // 서버(맥)가 open -a "Google Chrome" 으로 연다 — 맥이 아니거나 실패하면 이 브라우저 새 탭으로
+  closeArts();
+  try { await api('/api/open-url', {url}); toast('Chrome에서 열었습니다.'); }
+  catch (e) { toast('Chrome으로 열지 못해 새 탭으로 엽니다: ' + e.message); window.open(url, '_blank', 'noopener'); }
+}
+
 function toast(t) {
   const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; $('toasts').appendChild(d);
   setTimeout(() => d.remove(), 2600);
@@ -1374,7 +1402,7 @@ document.addEventListener('click', e => {
   if (!$('workPop').classList.contains('hidden') && !e.target.closest('#workPop,#workChip')) closeWork(); // 바깥 누르면 세션 팝오버 닫기
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act;
-  if (el.tagName === 'A' && a === 'openDoc') e.preventDefault();
+  if (el.tagName === 'A' && (a === 'openDoc' || a === 'openArt')) e.preventDefault();
   ({
     toggle: () => { const opening = el.dataset.p === 'md' && !state.md.open; togglePanel(el.dataset.p); if (opening && state.md.open) showPinnedTodo(); },
     filter: () => { S.filter = el.dataset.f; document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b === el)); renderList(); },
@@ -1410,6 +1438,7 @@ document.addEventListener('click', e => {
     openSkills, closeSkills, pickSkill: () => pickSkill(el.dataset.n), slashPick: () => slashPick(el.dataset.n),
     closeSkillsBg: () => { if (e.target === el) closeSkills(); },
     toggleWork, closeWork,
+    openArts, closeArts, openArt: () => openChrome(el.dataset.u), closeArtsBg: () => { if (e.target === el) closeArts(); },
     showAll: () => { S.showAll = true; renderChat(false); },
     zoom: () => { const z = document.createElement('div'); z.id = 'zoom'; z.innerHTML = `<img src="${esc(el.src)}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); },
     openAdd, closeAdd: () => $('addModal').classList.add('hidden'), confirmAdd,
@@ -1450,6 +1479,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if ($('zoom')) return $('zoom').remove();
     if (!$('skillModal').classList.contains('hidden')) return closeSkills();
+    if (!$('artModal').classList.contains('hidden')) return closeArts();
     if (!$('workPop').classList.contains('hidden')) return closeWork();
     if (S.jira.open) { S.jira.open = false; return renderChat(false); }
     if (!$('addModal').classList.contains('hidden')) return $('addModal').classList.add('hidden');
@@ -1471,6 +1501,8 @@ $('msgSearch').addEventListener('input', e => {
 // Enter = 이전(위·더 오래된) 결과, Shift+Enter = 다음(아래) 결과
 $('skillQ').addEventListener('input', renderSkills);
 $('skillQ').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const f = skFiltered()[0]; if (f) pickSkill(f.name); } });
+$('artQ').addEventListener('input', renderArts);
+$('artQ').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const f = artFiltered()[0]; if (f) openChrome(f.url); } });
 let mqTimer;
 $('mdSearch').addEventListener('input', e => {
   clearTimeout(mqTimer);

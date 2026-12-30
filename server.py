@@ -56,6 +56,7 @@ CHATLOG_DIRS = {k: config.abspath(v) for k, v in config.get("chatlog_dirs", {}).
 SHOT_DIR = config.path("capture_dir")  # [최근 캡처 첨부]가 읽는 폴더(비우면 꺼짐)
 TODO_DIR = os.environ.get("AGENTTALK_TODO_DIR") or config.path("todo_dir", "docs/todo")  # 입력창 /todo 로 쌓는 날짜별 TODO md. master 방 MD 뷰어 맨 앞에 고정
 FILE_ROOTS.append(os.path.realpath(TODO_DIR))  # 다른 폴더로 바꿔도 화면에서 열리게
+OPEN_URL_RE = re.compile(r"^https://claude\.ai/[A-Za-z0-9._~/?#=&%+:@!$'()*,;-]*$")  # /api/open-url 허용 주소(공백·제어문자 없음)
 MAX_BODY = 200 * 1024 * 1024
 MAX_IMG, MAX_IMGS = 10 * 1024 * 1024, 6
 MAX_FILE, MAX_FILES = 20 * 1024 * 1024, 6
@@ -654,6 +655,256 @@ def list_skills():
     return sorted(found.values(), key=lambda x: x["name"])
 
 
+ART_RE = re.compile(r"https?://claude\.ai/artifact/([A-Za-z0-9_-]{6,64})")
+ART_LOCK = threading.Lock()
+
+
+ART_GENERIC = re.compile(r"^(?:(?:결과|캡처|외부용|정리|QA|최종|상세)\s*)?(?:artifact|아티팩트|캡처|링크|문서|비교|참고|보기|결과|대상 문서|캔버스|입니다|보기|여기|here|link|v\d+|\d{2}-\d{2})?\s*(?:→|=)?$", re.I)
+ART_KEY = re.compile(r"\b[A-Z][A-Z0-9]+-\d{1,6}\b")  # 티켓 키(ABC-123 꼴)
+ART_LINE_DT = re.compile(r"^\s*(?:[-*>]+\s*|\d+[.)]\s*)?\[?(?:(20\d{2})-)?(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?\b")  # 줄 맨 앞 날짜(·시각)
+ART_PATH_DT = re.compile(r"(20\d{2})-(\d{2})-(\d{2})")  # 파일·폴더 이름 날짜(daily/2026-12-10.md 등)
+
+
+def _art_label(line, s, e):
+    """링크 앞뒤 글에서 제목을 뽑는다. 돌려주는 값: (제목, 링크 글자인지).
+    마크다운 [글자](링크)·<a href="링크">글자</a> → 글자. 아니면 링크 바로 앞 구절(괄호 안은 뺌)을 쓰고,
+    「결과」「Artifact」처럼 너무 일반적이면 줄 앞부분을 쓴다. 줄에 티켓 키가 있으면 앞에 붙인다."""
+    m = re.search(r"\[([^\[\]]{1,120})\]\(\s*<?\s*$", line[:s]) or re.match(r"""["']\s*[^>]*>([^<]{1,120})</a>""", line[e:])
+    if m and m.group(1).strip() and "claude.ai/" not in m.group(1) and not ART_GENERIC.match(m.group(1).strip()):
+        return m.group(1).strip(), True
+    pre = re.sub(r"\[[^\[\]]*\]\(\s*<?\s*$", " ", line[:s])  # 「링크」「Artifact」 같은 일반 링크 글자는 버림
+    pre = ([c for c in ART_RE.sub(" ", pre).split("|") if c.strip()] or [""])[-1]  # 표 행이면 내용 있는 마지막 칸
+    pre = re.sub(r"<[^>]*$|<[^>]+>", " ", pre)  # 링크를 감싼 HTML 태그
+    pre = re.sub(r"^\s*(?:[-*>#]+|\d+[.)])\s*", "", pre)  # 글머리
+    pre = re.sub(r"^\s*\[?\d{2}-\d{2}(?: \d{2}:\d{2})?(?: KST)?\]?\s*", "", pre)  # 앞머리 날짜·시각
+    pre = re.sub(r"\([^()]*\)", "", re.sub(r"[\s(（]+$", "", pre))  # 괄호 묶음은 뺌
+    clean = lambda x: re.sub(r"^[\s:=\-—–·,(（]+|[\s:=\-—–·,<\[]+$", "", x).strip(" `*\"'")
+    parts = [clean(x) for x in re.split(r"[.。;!?]\s|[,·—–|]|\s-\s|:\s|：", pre)]
+    label = next((x for x in reversed(parts) if x), "")
+    if ART_GENERIC.match(label) or len(label) < 3:
+        head = clean(pre)
+        label = head if len(head) <= 40 else head[:40].rsplit(" ", 1)[0] + "…"
+        if ART_GENERIC.match(label) or len(label) < 3:
+            post = re.sub(r"<[^>]+>", " ", ART_RE.sub(" ", line[e:]))
+            post = clean(re.split(r"[.。;|]\s", re.sub(r"^[\s)\]>`*:—–\-·,\"']+", "", post))[0])
+            label = post if len(post) <= 40 else post[:40].rsplit(" ", 1)[0] + "…"
+            if ART_GENERIC.match(label) or len(label) < 3:
+                label = ""
+    elif len(label) > 40:
+        label = "…" + clean(label[-40:].split(" ", 1)[-1])
+    keys = ART_KEY.findall(line[:s])  # 링크에 가장 가까운(앞쪽 마지막) 티켓 키
+    if label and keys and not ART_KEY.search(label):
+        label = keys[-1] + " " + label
+    return label, False
+
+
+ART_QUOTE = re.compile(r"「([^「」\n]{2,60})」|『([^『』\n]{2,60})』|“([^“”\n]{2,60})”|\"([^\"\n]{2,60})\"|\*\*([^*\n]{2,60})\*\*")
+ART_QUOTE_TAIL = re.compile(r"\s*(?:링크|Artifact|아티팩트|문서|페이지)?(?:입니다|이에요|예요|요)?\s*(?:[:：→=.]|$)", re.I)
+ART_NOUN = re.compile(r"([^.。!?:\n]{2,40}?)\s*(?:Artifact|아티팩트)(?:를|을)\s*(?:새로\s*)?(?:만들|작성|올렸|올립|열었)"
+                      r"|([^.。!?:\n]{2,40}?)(?:을|를)\s*(?:새\s*)?(?:Artifact|아티팩트)로", re.I)
+ART_TITLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "artifact-titles.json")
+
+
+def _art_strong(text, near_end=False):
+    """「이름」·『이름』·"이름"·**이름** 으로 감싼 이름이나 「<이름> Artifact를 만들었습니다」「<이름>을 새 아티팩트로」 꼴에서 제목을 뽑는다.
+    near_end=True(링크 바로 앞 글)면 맨 끝 따옴표 이름도 받고, 아니면 뒤에 「링크」「입니다」「:」 같은 말이 붙은 것만 받는다."""
+    text = re.sub(r"\([^()]*\)", "", ART_RE.sub(" ", text))
+    for m in reversed(list(ART_QUOTE.finditer(text))):
+        name = next(g for g in m.groups() if g).strip()
+        if ART_GENERIC.match(name) or len(name) < 2:
+            continue
+        if ART_QUOTE_TAIL.match(text[m.end():]) or (near_end and not text[m.end():].strip(" :：→=-—")):
+            return name
+    m = None
+    for m in ART_NOUN.finditer(text):
+        pass
+    if m:
+        name = re.sub(r"^.*(?:[,·]|\s-\s)\s*", "", (m.group(1) or m.group(2))).strip(" `*\"'")
+        name = re.sub(r"^(?:새|이|그|최신)\s+", "", name)
+        if len(name) >= 2 and not ART_GENERIC.match(name):
+            return name
+    return ""
+
+
+def _art_with_prev(lines, getline=lambda x: x):
+    """링크가 든 줄마다 (줄, 바로 앞의 빈 줄 아닌 줄) — 링크만 따로 한 줄에 둔 글에서 앞 줄의 제목을 쓰려고."""
+    prev = ""
+    for x in lines:
+        ln = getline(x)
+        if "claude.ai/artifact/" in ln:
+            yield x, prev
+        if ln.strip():
+            prev = ln
+
+
+def _art_title_cache():
+    """claude-artifacts 에서 가져온 실제 제목 {id: 제목}(state/ 라 git 에 안 올라감). 없거나 깨졌으면 빈 dict."""
+    try:
+        with open(ART_TITLES, encoding="utf-8") as f:
+            d = json.load(f)
+        return {k: v for k, v in d.items() if isinstance(v, str) and v.strip()} if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+ART_ARCH = re.compile(r"^(.+?)-(?:\d{8}-\d{4}|import)$")  # 보관 폴더 이름 → 방 키(키-날짜-시각, import_events 의 키-import)
+
+
+def _art_msg_lines(o):
+    """방 메시지 한 줄(dict)에서 링크를 찾을 글: 본문 줄들 + link 필드(import_events 가 만든 보고 링크)."""
+    return [x for x in str(o.get("text") or "").splitlines() + [str(o.get("link") or "")] if "claude.ai/artifact/" in x]
+
+
+def art_first_rooms():
+    """모든 방(살아 있는 방 + _archive)의 사용자 글이 아닌 메시지에서 Artifact 마다 처음 언급한 방 키. 처음 올린 방 = 만든 방."""
+    first = {}  # id → (시각, 방 키)
+    arch = os.path.join(store.ROOMS, "_archive")
+    tops = []
+    for base, isarch in ((store.ROOMS, False), (arch, True)):
+        try:
+            names = os.listdir(base)
+        except OSError:
+            continue
+        for d in names:
+            if d.startswith(".") or d == "_archive":
+                continue
+            m = ART_ARCH.match(d) if isarch else None
+            tops.append((os.path.join(base, d), store.resolve(m.group(1) if m else d)))
+    for top, key in tops:
+        for dp, dns, fns in os.walk(top):
+            dns[:] = [x for x in dns if not x.startswith(".") and x not in ("captures", "files", "att")]
+            if "messages.jsonl" not in fns:
+                continue
+            try:
+                with open(os.path.join(dp, "messages.jsonl"), encoding="utf-8", errors="replace") as f:
+                    lines = [ln for ln in f if "claude.ai/artifact/" in ln]
+            except OSError:
+                continue
+            for ln in lines:
+                try:
+                    o = json.loads(ln)
+                    t = datetime.fromisoformat(o["ts"]).timestamp()
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if o.get("role") == "user" or o.get("from") == "user":
+                    continue
+                for x in _art_msg_lines(o):
+                    for m in ART_RE.finditer(x):
+                        if m.group(1) not in first or t < first[m.group(1)][0]:
+                            first[m.group(1)] = (t, key)
+    return {k: v[1] for k, v in first.items()}
+
+
+def room_art_files(key):
+    """방이 만든 Artifact 를 찾을 파일: 그 방(합쳐진 옛 키 포함)과 같은 키의 보관(_archive) 폴더의 messages.jsonl·md·log·txt.
+    사용자가 올린 파일(files/·att/)·캡처·백업·chat-*-q.md(다른 대화 요약)는 뺀다."""
+    key = store.resolve(key)
+    names = {key} | {k for k in store.aliases() if store.resolve(k) == key}
+    arch = os.path.join(store.ROOMS, "_archive")
+    dirs = [os.path.join(store.ROOMS, n) for n in names]
+    try:
+        dirs += [os.path.join(arch, d) for d in os.listdir(arch)
+                 if (m := ART_ARCH.match(d)) and m.group(1) in names]
+    except OSError:
+        pass
+    out = []
+    for top in dirs:
+        for dp, dns, fns in os.walk(top):
+            dns[:] = [x for x in dns if not x.startswith(".") and x not in ("captures", "files", "att") and "backup" not in x]
+            out += [os.path.join(dp, f) for f in fns if (f == "messages.jsonl" or f.endswith((".md", ".log", ".txt")))
+                    and "backup" not in f and not re.match(r"chat-.*-q\.md$", f)]
+    return out
+
+
+def scan_artifacts(key):
+    """그 방이 만든 claude.ai/artifact 링크: 방 메시지 중 사용자 글이 아닌 것(에이전트·master·시스템)과 방 폴더 문서.
+    다른 방 메시지에서 먼저 나온 링크(참고·안내로 다시 붙인 것)는 뺀다. 중복 제거, 최근 언급 순."""
+    found = {}
+    key = store.resolve(key)
+    first = art_first_rooms()
+    roots = room_art_files(key)
+    nowdt = store.now()
+
+    def when(y, mo, d, h=0, mi=0):
+        """날짜 조각 → 시각. 연도가 없으면 올해(미래면 작년). 잘못된 값이면 None."""
+        try:
+            dt = datetime(int(y or nowdt.year), int(mo), int(d), int(h or 0), int(mi or 0), tzinfo=store.KST)
+        except ValueError:
+            return None
+        return dt.replace(year=dt.year - 1) if not y and dt > nowdt else dt
+    for p in roots:
+        try:
+            if os.path.getsize(p) > 20_000_000:
+                continue
+            mtime = os.path.getmtime(p)
+            with open(p, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        if "claude.ai/artifact/" not in text:
+            continue
+        rel = os.path.relpath(p, store.ROOMS)
+        rm = os.path.basename(p) == "messages.jsonl"
+        pm = ART_PATH_DT.search(rel)
+        base_t = (when(*pm.groups()) or datetime.fromtimestamp(mtime, store.KST)).timestamp() if pm else mtime
+        rel = "방 메시지" if rm else re.sub(r"^(?:_archive/)?[^/]+/", "", rel)
+        items = []  # (시각, 줄)
+        if rm:
+            for ln in text.splitlines():
+                if "claude.ai/artifact/" not in ln:
+                    continue
+                try:
+                    o = json.loads(ln)
+                    t = datetime.fromisoformat(o["ts"]).timestamp()
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if o.get("role") == "user" or o.get("from") == "user":  # 사용자가 붙여 넣은 링크는 방이 만든 것이 아님
+                    continue
+                body = str(o.get("text") or "").splitlines() + [str(o.get("link") or "")]
+                items += [(t, x, pv) for x, pv in _art_with_prev(body)]
+        else:
+            for ln, pv in _art_with_prev(text.splitlines()):
+                # 언급 시각: 줄 맨 앞 날짜 → 파일 이름 날짜 → 파일 수정 시각
+                m = ART_LINE_DT.match(ln)
+                dt = when(*m.groups()) if m else None
+                items.append((dt.timestamp() if dt else base_t, ln, pv))
+        for t, ln, pv in items:
+            for m in ART_RE.finditer(ln):
+                if first.get(m.group(1), key) != key:  # 다른 방이 먼저 올린 것
+                    continue
+                aid, (label, ismd) = m.group(1), _art_label(ln, m.start(), m.end())
+                # 순위: 3 = 링크 글자·따옴표 이름·「<이름> Artifact를 만들었습니다」(링크 줄 → 앞 줄), 0 = 앞뒤 구절
+                strong = _art_strong(ln[:m.start()], near_end=True) or _art_strong(pv, near_end=not ln[:m.start()].strip())
+                if ismd:
+                    prio = 3
+                elif strong:
+                    label, prio = strong, 3
+                else:
+                    prio = 0
+                a = found.setdefault(aid, {"id": aid, "url": "https://claude.ai/artifact/" + aid, "labels": {},
+                                           "t": 0, "src": "", "ctx": "", "n": 0})
+                a["n"] += 1
+                if t >= a["t"]:
+                    a.update(t=t, src=rel, ctx=re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", ln)).strip()[:160])
+                if label:  # 제목 후보: [순위, 나온 횟수, 마지막 시각]
+                    c = a["labels"].setdefault(label, [prio, 0, t])
+                    c[0], c[1], c[2] = max(c[0], prio), c[1] + 1, max(c[2], t)
+    out = sorted(found.values(), key=lambda a: -a["t"])
+    cache = _art_title_cache()
+    for a in out:
+        a["when"] = datetime.fromtimestamp(a.pop("t"), store.KST).strftime("%m-%d %H:%M")
+        labels = a.pop("labels")
+        # 제목: 실제 Artifact 제목(캐시) → 순위 높은 것(링크 글자·따옴표 이름) → 많이 나온 것 → 최근 것
+        a["title"] = cache.get(a["id"]) or (max(labels, key=lambda k: tuple(labels[k])) if labels else a["id"])
+    return out
+
+
+def list_artifacts(key):
+    """버튼 누를 때마다 스캔(방금 올라온 링크도 바로 보이게 캐시 없음)."""
+    with ART_LOCK:
+        return scan_artifacts(key)
+
+
 class H(BaseHTTPRequestHandler):
     ALLOWED = HOSTS  # Host 검사 목록. https 쪽(HS)은 TLS_HOSTS
     TLS = False
@@ -768,6 +1019,11 @@ class H(BaseHTTPRequestHandler):
                 return self._json(503, {"code": "push_off"})
         if path == "/api/skills":
             return self._json(200, {"skills": list_skills()})
+        if path == "/api/artifacts":
+            key = (q.get("room") or [""])[0]
+            if not store.KEY_RE.match(key):
+                return self._json(400, {"error": "room 키가 필요합니다"})
+            return self._json(200, {"artifacts": list_artifacts(key)})
         if path == "/api/repos":
             try:
                 if not config.ORCA_ON:
@@ -923,6 +1179,23 @@ class H(BaseHTTPRequestHandler):
                 return self._json(500, {"code": "stt_failed"})
             except ValueError as e:
                 return self._json({"stt_unavailable": 503, "stt_busy": 503, "stt_failed": 500}.get(str(e), 400), {"code": str(e)})
+        if path == "/api/open-url":  # Artifact 목록 「Chrome에서 열기」: 서버가 도는 맥의 Chrome으로 연다 — claude.ai 주소만, 셸 없이 인자 목록으로
+            url = body.get("url")
+            if not isinstance(url, str) or len(url) > 500 or not OPEN_URL_RE.fullmatch(url):
+                return self._json(400, {"code": "bad_url"})
+            u = urllib.parse.urlsplit(url)
+            if u.scheme != "https" or u.netloc != "claude.ai":
+                return self._json(400, {"code": "bad_url"})
+            opener = os.environ.get("AGENTTALK_OPEN_BIN") or ("/usr/bin/open" if sys.platform == "darwin" else "")
+            if not opener or not os.path.exists(opener):  # 맥이 아니면(open 없음) 화면이 새 탭으로 연다
+                return self._json(501, {"code": "no_opener"})
+            try:
+                r = subprocess.run([opener, "-a", "Google Chrome", url], capture_output=True, text=True, timeout=15)
+            except (OSError, subprocess.TimeoutExpired):
+                return self._json(500, {"code": "open_failed"})
+            if r.returncode != 0:
+                return self._json(500, {"code": "open_failed"})
+            return self._json(200, {"ok": True})
         if path == "/api/todo":
             return self._json(200, dict(ok=True, **add_todo(body.get("text"), body.get("room"))))
         if path == "/api/doc/toggle":

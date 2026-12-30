@@ -43,6 +43,7 @@
  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
  <symbol id="i-drop" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9M3 21v-3l9-9M15 6l3-3 3 3-3 3"/></symbol>
  <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
+ <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
 </svg>
 
@@ -97,6 +98,7 @@
     <label title="모든 종류의 파일 선택(20MB까지)"><svg class="i"><use href="#i-clip"/></svg><span>파일 첨부</span><input type="file" id="anyFileInput" multiple class="hidden"></label>
     <button data-act="latestShot" title="맥 스크린샷 폴더의 가장 최근 캡처 첨부"><svg class="i"><use href="#i-camera"/></svg><span>최근 캡처 첨부</span></button>
     <button data-act="openSkills" title="스킬 골라 입력창 앞에 /스킬이름 넣기"><svg class="i"><use href="#i-layers"/></svg><span>스킬</span></button>
+    <button data-act="openArts" title="이 방에서 만든 Artifact 목록 — 누르면 Chrome에서 열기"><svg class="i"><use href="#i-link"/></svg><span>Artifact</span></button>
    </div>
    <div class="inrow">
     <textarea id="chatInput" rows="2" placeholder="에이전트에게 지시사항, 질문 답변을 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
@@ -181,6 +183,14 @@
   <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="skillQ" type="text" placeholder="스킬 이름·설명 검색"></div>
   <div id="skillList"></div>
   <p class="sknote">고르면 입력창 맨 앞에 /스킬이름 이 들어갑니다. 보내기는 직접 하세요.</p>
+ </div>
+</div>
+<div id="artModal" class="modal hidden" data-act="closeArtsBg">
+ <div class="mbox skbox">
+  <div class="skh"><h3>Artifact 목록</h3><button class="x" data-act="closeArts" title="닫기 (ESC)"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="search"><svg class="i"><use href="#i-search"/></svg><input id="artQ" type="text" placeholder="제목·문장·티켓·링크 검색"></div>
+  <div id="artList"></div>
+  <p class="sknote">이 방에서 만든 Artifact(에이전트·master가 방에 올린 글, 방 폴더 문서)만 최근 언급 순으로 모았습니다. 제목이나 「Chrome에서 열기」를 누르면 서버가 도는 맥의 Chrome으로 바로 열립니다(맥이 아니면 새 탭, Enter = 맨 위 항목 열기).</p>
  </div>
 </div>
 <div id="workPop" class="hidden" role="dialog" aria-labelledby="workTitle">

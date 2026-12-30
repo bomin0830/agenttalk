@@ -296,16 +296,19 @@ mark.hl{background:#ffe38a;color:#2d1e24;border-radius:2px;padding:0 1px}mark.hl
 .skbox{max-width:520px;padding:16px;display:flex;flex-direction:column;max-height:80vh}
 .skh{display:flex;align-items:center;justify-content:space-between}.skh h3{margin:0;font-size:14px}
 #skillQ{user-select:text}
-#skillList{overflow-y:auto;min-height:0;flex:1;border:1px solid var(--border-color);border-radius:10px}
+#skillList,#artList{overflow-y:auto;min-height:0;flex:1;border:1px solid var(--border-color);border-radius:10px}
 .sk{display:block;width:100%;text-align:left;padding:8px 12px;border-bottom:1px solid var(--border-color)}.sk:last-child{border-bottom:0}
 .sk:hover,.sk.on{background:var(--bg-sub)}
 .sk b{font-size:12px;color:var(--accent)}.sk .src{font-size:10px;color:var(--muted2);margin-left:6px}
 .sk p{margin:2px 0 0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ska{display:flex;align-items:center;gap:8px}.ska .skm{flex:1;min-width:0;display:block;color:inherit;text-decoration:none}
+.skins{flex-shrink:0;font-size:11px;padding:4px 10px;border:1px solid var(--border-color);border-radius:8px;color:var(--muted);background:var(--receiver-bg)}.skins:hover{color:var(--accent);border-color:var(--accent)}
 .sknote{margin:8px 0 0;font-size:11px;color:var(--muted)}
-#skillList .empty{padding:16px;font-size:12px;color:var(--muted);text-align:center}
+#skillList .empty,#artList .empty{padding:16px;font-size:12px;color:var(--muted);text-align:center}
 /* 폰(좁은 화면): 한 칸씩 — 목록 → 채팅 → 문서. body[data-mv] 로 고름. 데스크톱은 .mob 만 숨김 */
 .mob{display:none}
 @media (max-width:768px){
+ .skins{padding:10px 14px}
  .reps{flex-direction:column;align-items:flex-end}
  .dnav button{width:40px;height:40px;font-size:22px}
  .dtab{height:36px;min-width:36px}.dtab.cur{line-height:36px}
@@ -327,7 +330,8 @@ mark.hl{background:#ffe38a;color:#2d1e24;border-radius:2px;padding:0 1px}mark.hl
  .bubble pre,.bubble table{max-width:100%;overflow-x:auto}
  .imgs img,.doc,.fchip,.quote .qt{max-width:100%}
  .quote{min-width:0}
- #skillModal{align-items:flex-end;padding:0}
+ .tools{overflow-x:auto;scrollbar-width:none}.tools::-webkit-scrollbar{display:none} /* 버튼이 폭을 넘으면 가로로 밀어 보기 */
+ #skillModal,#artModal{align-items:flex-end;padding:0}
  #workChip .lb{display:none} /* 폰: 「● N ▲」만 */
  .skbox{max-width:none;border-radius:16px 16px 0 0;max-height:75vh;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
  .sk{padding:11px 12px}
