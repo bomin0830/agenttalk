@@ -1,7 +1,7 @@
 #!/bin/bash
 # AgentTalk 한 줄 설치(맥):
 #   curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | bash
-# 하는 일: Homebrew(없으면)·python3·tmux 설치 → 최신 Release 묶음(agenttalk.tar.gz) 받아 풀기 → config.json(없을 때만) → 서버 켜기 → doctor
+# 하는 일: Homebrew(없으면)·python3·tmux 설치(tmux 는 실패해도 계속: 창 없이 Claude Code 만으로 실행). 리눅스(WSL2)는 apt 로 미리 설치 → 최신 Release 묶음(agenttalk.tar.gz) 받아 풀기 → config.json(없을 때만) → 서버 켜기 → doctor
 # 바꿀 수 있는 값(환경변수): AGENTTALK_DIR(설치 폴더, 기본 ~/agenttalk), AGENTTALK_WORK(작업 폴더, 기본 ~/agenttalk-work),
 #   AGENTTALK_PORT(기본 4900, 쓰는 중이면 4910·4920… 중 빈 번호), AGENTTALK_URL(묶음 주소, 시험용)
 set -euo pipefail
@@ -20,7 +20,13 @@ if [[ -f $DIR/at.py ]]; then
 fi
 [[ -e $DIR && -n $(ls -A "$DIR" 2>/dev/null) ]] && die "$DIR 폴더가 비어 있지 않습니다. 다른 곳에 깔려면 AGENTTALK_DIR=<폴더> 를 앞에 붙여 다시 실행하세요."
 
-# 1. Homebrew(맥에 프로그램을 까는 도구)
+# 1. Homebrew(맥에 프로그램을 까는 도구). 리눅스(WSL2 Ubuntu 등)는 apt 안내만
+LINUX=0; [[ $(uname -s) == Linux ]] && LINUX=1
+if ((LINUX)); then
+  command -v python3 >/dev/null && python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
+    die "python3(3.9 이상)이 필요합니다: sudo apt-get update && sudo apt-get install -y python3 tmux 를 실행한 뒤 다시 실행하세요."
+  command -v tmux >/dev/null || echo "참고: tmux 가 없어 에이전트는 창 없이(Claude Code 만) 뜹니다. 터미널 화면·다른 에이전트 CLI 를 쓰려면 sudo apt-get install -y tmux"
+else
 if ! command -v brew >/dev/null; then
   for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [[ -x $b ]] && eval "$("$b" shellenv)" && break; done
 fi
@@ -35,10 +41,14 @@ if ((${#need[@]})) && ! command -v brew >/dev/null; then
   echo "참고: 새 터미널에서도 brew 를 쓰려면 Homebrew 설치 끝 「Next steps」의 두 줄을 실행하세요."
 fi
 
-# 2. python3(3.9 이상)·tmux
+# 2. python3(3.9 이상)·tmux. tmux 는 설치에 실패해도 계속(에이전트를 창 없이 Claude Code 만으로 띄움)
 if ((${#need[@]})); then
   say "설치: ${need[*]}"
-  brew install "${need[@]}"
+  if [[ " ${need[*]} " == *" python "* ]]; then brew install python; fi
+  if [[ " ${need[*]} " == *" tmux "* ]]; then
+    brew install tmux || echo "참고: tmux 설치 실패 — 에이전트는 창 없이(Claude Code 만) 뜹니다. 나중에 brew install tmux 하면 자동으로 tmux 를 씁니다."
+  fi
+fi
 fi
 
 # 3. 최신 Release 묶음 받기
