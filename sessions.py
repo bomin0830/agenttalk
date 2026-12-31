@@ -68,7 +68,7 @@ def _room_map():
 def _room_of(cwd, wt, keys):
     if os.path.realpath(cwd) in wt:
         return wt[os.path.realpath(cwd)]
-    b = os.path.basename(cwd.rstrip("/"))
+    b = os.path.basename(cwd.rstrip("/\\"))
     if store.KEY_RE.match(b):  # 폴더 이름이 방 키 모양이면 그 방만(T-1204-3 을 T-1204 로 잘못 붙이지 않게)
         b = store.resolve(b)
         return b if b in keys else None
@@ -234,6 +234,14 @@ def card(r, sess):
 def _scan():
     pids = _procs()
     cwds = _cwds(pids)
+    try:  # stream runner 에이전트(창 없이 뜬 claude)는 상태 파일로도 더한다(Windows 처럼 ps·lsof 가 없어도 보이게)
+        import stream_agent
+        for i, cwd in enumerate(stream_agent.running().values()):
+            if cwd not in cwds.values():
+                pids.append(-1 - i)
+                cwds[-1 - i] = cwd
+    except Exception:
+        pass
     wt, keys = _room_map()
     seen = set()
     rooms = {}
@@ -243,7 +251,7 @@ def _scan():
         if not k or (k, cwd) in seen:  # 같은 폴더에 Claude 가 여럿이어도 세션 한 줄
             continue
         seen.add((k, cwd))
-        b = os.path.basename(cwd.rstrip("/"))
+        b = os.path.basename(cwd.rstrip("/\\"))
         label = "master" if store.FIXED_WT.get("_master") and os.path.realpath(cwd) == os.path.realpath(store.FIXED_WT["_master"]) else (
             os.path.basename(os.path.dirname(cwd)) if b == k or b.startswith(k + "-") else b)
         rooms.setdefault(k, []).append({"label": label, "dir": b, "main": os.path.realpath(cwd) in wt})

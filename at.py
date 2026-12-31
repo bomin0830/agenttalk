@@ -27,11 +27,11 @@
   at.py doctor                                    # 설치 점검(✅/❌와 해결 방법). 맨 위에 설치 버전
   at.py --version                                 # 설치 버전(VERSION 파일)
 """
-import argparse, fcntl, json, os, re, shlex, shutil, subprocess, sys, time
+import argparse, json, os, re, shlex, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store, tmux_agent
+import config, filelock, runner, store
 
 try:  # 설치 버전(release.sh 로 만든 묶음·update.sh 가 바꿈)
     VERSION = open(os.path.join(HERE, "VERSION"), encoding="utf-8").read().strip() or "0.0.0"
@@ -43,6 +43,7 @@ RULES = config.path("agent_rules_file") or os.path.join(HERE, "rules", "ticket-a
 MASTER_MD = config.path("master_rules_file") or os.path.join(HERE, "rules", "master.md")
 HOOK = HERE + "/hook_chatlog.py"
 PERM_HOOK = HERE + "/perm_hook.py"
+AT_PY = config.fwd(os.path.join(HERE, "at.py"))  # 에이전트에게 주는 명령 속 경로(Windows 는 / 로: Git Bash 가 \ 를 지우지 않게)
 IMG_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 MAX_FILE = 20 * 1024 * 1024
 
@@ -154,7 +155,7 @@ def cmd_post(a):
         m["replyTo"] = a.reply
     docs = []
     for d in a.doc or []:
-        d = d[len(store.ROOT) + 1:] if d.startswith(store.ROOT + "/") else d
+        d = d[len(store.ROOT) + 1:] if d.startswith(store.ROOT + os.sep) else d
         docs.append(d)
     if docs:
         m["docs"] = docs
@@ -220,7 +221,7 @@ def line_for(key, m, by):
     if m.get("agentRequest"):  # _master 방 에이전트 생성 요청(결정 카드 없음, 12-07)
         k = m["agentRequest"]
         return (f"[에이전트 생성 요청] {k} {m.get('reqTitle', '')} · 레포: {m.get('reqRepos') or '-'} · 출처: {m.get('reqSource', '-')}"
-                f" · 할 일({store.MASTER}): 최신 규칙 확인 뒤 python3 {os.path.join(HERE, 'at.py')} launch --room {k}")
+                f" · 할 일({store.MASTER}): 최신 규칙 확인 뒤 python3 {AT_PY} launch --room {k}")
     if m["type"] == "RESOLVE":
         d = by.get(m.get("ref"), {})
         res = {"APPROVED": "승인", "REJECTED": "반려", "DISMISSED": "삭제", "CLOSED": "닫힘"}.get(m.get("result"), m.get("result"))
@@ -232,7 +233,7 @@ def line_for(key, m, by):
         if m.get("note"):
             s += f" · 메모: {m['note']}"
         if d.get("launchKey") and m.get("result") == "APPROVED" and m.get("choice") in ("A", None):
-            s += f" · 할 일({store.MASTER}): 최신 규칙 확인 뒤 python3 {os.path.join(HERE, 'at.py')} launch --room {d['launchKey']}"
+            s += f" · 할 일({store.MASTER}): 최신 규칙 확인 뒤 python3 {AT_PY} launch --room {d['launchKey']}"
         if d.get("ruleRoom") and m.get("choice") == "A":
             s += f" · 할 일({store.MASTER}): {RULES} 에 반영 후 {d['ruleRoom']} 방에 알림"
         return s
@@ -279,7 +280,7 @@ def watch_lock(path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     f = open(path, "a")
     try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        filelock.lock(f, block=False)
     except OSError:
         f.close()
         return False
@@ -562,8 +563,8 @@ def write_claude_local(key, wt):
     info = store.room_info(key) or {}
     with open(os.path.join(wt, "CLAUDE.local.md"), "w", encoding="utf-8") as f:
         f.write(CLAUDE_LOCAL.format(master=store.MASTER, rules=RULES, master_md=MASTER_MD, notes=ensure_notes(key), key=key, title=info.get("title", key),
-                                    room=store.room_dir(key), repos=", ".join(info.get("repos") or []) or "-", at=os.path.join(HERE, "at.py"),
-                                    free="" if config.ORCA_ON else FREE_LINE.format(at=os.path.join(HERE, "at.py"),
+                                    room=store.room_dir(key), repos=", ".join(info.get("repos") or []) or "-", at=AT_PY,
+                                    free="" if config.ORCA_ON else FREE_LINE.format(at=AT_PY,
                                                                                        plan=f", 이 방 task-plan.md({store.room_dir(key)}/task-plan.md) 고치기")))
 
 
@@ -578,13 +579,18 @@ AT_CMDS = ("post", "watch", "typing", "doctor", "rooms", "request-agent", "rule-
 def allow_rules(read_files, read_dirs, write_files=()):
     """에이전트가 방과 주고받는 데 꼭 쓰는 것만 미리 허용: 이 설치의 at.py 명령(절대 경로 한정), 규칙 파일 두 개와
     방·작업 폴더 읽기(홈처럼 넓은 폴더는 빼고). 파일 쓰기와 그 밖의 명령은 넣지 않는다(권한 카드로 묻는다)."""
-    at_py = os.path.join(HERE, "at.py")
+    at_py = AT_PY
     rules = [f"Bash(python3 {a} {c})" for a in dict.fromkeys([at_py, shlex.quote(at_py)]) for c in ("--help", "-h")]
     rules += [f"Bash(python3 {a} {c} *)" for a in dict.fromkeys([at_py, shlex.quote(at_py)]) for c in AT_CMDS]
-    rules += [f"Read(/{os.path.realpath(f)})" for f in dict.fromkeys(read_files) if f]  # //절대경로
-    rules += [f"Read(/{os.path.realpath(d)}/**)" for d in dict.fromkeys(read_dirs) if d and not broad(d)]
-    rules += [f"{t}(/{os.path.realpath(f)})" for f in dict.fromkeys(write_files) if f for t in ("Edit", "Write")]  # 착수 때 채우는 task-plan.md 만
+    rules += [f"Read({config.rule_path(f)})" for f in dict.fromkeys(read_files) if f]  # //절대경로
+    rules += [f"Read({config.rule_path(d)}/**)" for d in dict.fromkeys(read_dirs) if d and not broad(d)]
+    rules += [f"{t}({config.rule_path(f)})" for f in dict.fromkeys(write_files) if f for t in ("Edit", "Write")]  # 착수 때 채우는 task-plan.md 만
     return rules
+
+
+def ps_quote(p):
+    """PowerShell 작은따옴표 문자열(안의 ' 는 두 번)."""
+    return "'" + config.fwd(p).replace("'", "''") + "'"
 
 
 def write_tmux_settings(wt, room=None):
@@ -607,8 +613,16 @@ def write_tmux_settings(wt, room=None):
     hooks = s.setdefault("hooks", {})
     for event, script, cmd, timeout in (("Stop", HOOK, f"python3 {shlex.quote(HOOK)} >/dev/null 2>&1 || true", None),
                                         ("PermissionRequest", PERM_HOOK, f"python3 {shlex.quote(PERM_HOOK)}", config.PERM_WAIT + 60)):
-        keep = [e for e in hooks.get(event, []) if not any(script in (h.get("command") or "") for h in e.get("hooks", []))]
+        keep = [e for e in hooks.get(event, []) if not any(x in (h.get("command") or "") for h in e.get("hooks", []) for x in {script, config.fwd(script)})]
+        if event == "PermissionRequest" and runner.STREAM:  # stream: 권한은 runner 가 방 카드로 받는다(hook 을 두면 카드가 두 번 뜸)
+            if keep:
+                hooks[event] = keep
+            else:
+                hooks.pop(event, None)
+            continue
         h = {"type": "command", "command": cmd}
+        if config.WIN:  # Windows: Git Bash 가 없어도 되게 PowerShell 로, 경로는 작은따옴표(그대로)
+            h = {"type": "command", "shell": "powershell", "command": f"& {ps_quote(sys.executable)} {ps_quote(script)}"}
         if timeout:
             h["timeout"] = timeout  # 초. 사용자 답을 기다리는 시간보다 길게
         hooks[event] = keep + [{"hooks": [h]}]
@@ -623,21 +637,21 @@ def launch_tmux(key):
     """Orca 없이(orca.enabled=false): <workspaces_dir>/<키> 폴더에 규칙·hook 을 두고 claude 를 tmux 세션으로 띄운다."""
     if key.startswith("_") or not os.path.isdir(store.room_dir(key)):  # 키부터 검증(room_dir 는 형식이 틀리면 ValueError)
         raise ValueError(f"띄울 수 없는 방: {key}")
-    tmux_agent.tmux_bin()  # 없으면 「tmux가 필요합니다: brew install tmux」
+    runner.check()  # 없으면 「tmux가 필요합니다: brew install tmux」
     wt = os.path.join(WORKSPACES, key)
-    tmux_agent.mark_workspace(wt)
+    runner.mark_workspace(wt)
     write_claude_local(key, wt)
     write_tmux_settings(wt, store.room_dir(key))
-    sess = tmux_agent.session_name(key)
+    sess = runner.session_name(key)
     store.update_room(key, agent={"worktree": wt, "state": "running", "tmux": sess, "launchingAt": time.time()})
     req = pending_request(key)
     if req:
         store.post("_master", {"from": store.MASTER, "role": "system", "type": "RESOLVE", "ref": req["id"], "result": "APPROVED", "choice": "A",
                                "note": f"{store.MASTER}가 at.py launch 로 띄움"})
     try:
-        tmux_agent.start(sess, wt, launch_prompt(key))
+        runner.start(sess, wt, launch_prompt(key))
     except Exception:
-        if not tmux_agent.alive(sess):  # 다른 쪽이 먼저 띄운 세션이 살아 있으면 상태를 지우지 않는다
+        if not runner.alive(sess):  # 다른 쪽이 먼저 띄운 세션이 살아 있으면 상태를 지우지 않는다
             store.update_room(key, agent={"state": "none", "launchingAt": 0})
         raise
     return sess
@@ -695,10 +709,10 @@ def _leave(key):
     wt = (info.get("agent") or {}).get("worktree") or (os.path.join(WORKSPACES, key) if WORKSPACES else "")
     if not config.ORCA_ON:  # tmux: 세션만 닫고 작업 폴더(만든 파일)는 남긴다
         store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": f"방 나가기 — 에이전트 종료·보관 (작업 폴더는 남겨 둠: {wt})"})
-        tmux_agent.close((info.get("agent") or {}).get("tmux") or tmux_agent.session_name(key))
+        runner.close((info.get("agent") or {}).get("tmux") or runner.session_name(key))
     else:
         store.post(key, {"from": "system", "role": "system", "type": "TEXT", "text": "방 나가기 — 에이전트 종료·작업 공간 해제·보관"})
-    if config.ORCA_ON and WORKSPACES and os.path.isdir(wt) and wt.startswith(WORKSPACES + "/"):
+    if config.ORCA_ON and WORKSPACES and os.path.isdir(wt) and wt.startswith(WORKSPACES + os.sep):
         try:
             orca("terminal", "close", "--worktree", "path:" + wt, "--all")
         except RuntimeError:
@@ -762,12 +776,12 @@ def resume_text(key, ref):
 
 def interrupt_tmux(key, ref, stamp):
     """tmux 세션에 C-c 한 번, 3초 뒤 재개 안내 글. 세션이 없으면 None."""
-    sess = ((store.room_info(key) or {}).get("agent") or {}).get("tmux") or tmux_agent.session_name(key)
-    if not tmux_agent.interrupt(sess):
+    sess = ((store.room_info(key) or {}).get("agent") or {}).get("tmux") or runner.session_name(key)
+    if not runner.interrupt(sess):
         return None
     open(stamp, "w").write(str(time.time()))
     time.sleep(3)
-    tmux_agent.send_text(sess, "[AgentTalk 중단] " + resume_text(key, ref))
+    runner.send_text(sess, "[AgentTalk 중단] " + resume_text(key, ref))
     return sess
 
 
@@ -803,7 +817,7 @@ def master_rewatch(dry=False):
 
 REWATCH_TMUX = f"[AgentTalk 감시 켜기] 사용자가 [감시 켜기] 버튼을 누름 — master 규칙대로 사용자 글 감시(watch --all --name {store.MASTER} --until-event)를 Bash 백그라운드로 다시 켤 것"
 MASTER_PROMPT = (f"[AgentTalk master 시작] CLAUDE.md 에 적힌 master 규칙 파일을 Read 도구로 먼저 읽고(다른 파일·폴더는 찾아보지 말 것), 규칙대로 사용자 글 감시"
-                 f"(python3 {os.path.join(HERE, 'at.py')} watch --all --name {store.MASTER} --until-event)를 Bash 백그라운드로 켤 것. 켠 뒤 따로 보고하지 않아도 된다.")
+                 f"(python3 {AT_PY} watch --all --name {store.MASTER} --until-event)를 Bash 백그라운드로 켤 것. 켠 뒤 따로 보고하지 않아도 된다.")
 MASTER_MARK = "<!-- AgentTalk(at.py master-start)이 넣은 줄"
 MASTER_END = "<!-- /AgentTalk -->"
 # master 규칙 파일은 master 폴더 밖에 있어 @불러오기를 쓰면 Claude Code 가 「외부 파일 불러오기」 승인 전에는 읽지 않는다.
@@ -834,7 +848,7 @@ def ensure_master_claude(wt):
         else:  # 끝 표시가 없던 옛 버전: 「- 허락 없이 바로」 줄(없으면 「- master 이름:」 줄)까지만. 그 뒤 사용자 내용은 둔다
             m = re.search(r"^- 허락 없이 바로.*(?:\n|$)", old[i:], re.M) or re.search(r"^- master 이름:.*(?:\n|$)", old[i:], re.M)
             old = old[:i] + (old[i + m.end():].lstrip("\n") if m else "")
-    at_py = os.path.join(HERE, "at.py")
+    at_py = AT_PY
     new = MASTER_CLAUDE.format(master_md=MASTER_MD, at=at_py, master=store.MASTER, free=FREE_LINE.format(at=at_py, plan=""))
     with open(p, "w", encoding="utf-8") as f:
         f.write(old + ("\n" if old and not old.endswith("\n") else "") + new)
@@ -844,24 +858,24 @@ def ensure_master_claude(wt):
 def master_start():
     """Orca 없이: master 폴더(fixed_rooms._master.worktree)에 규칙 연결·hook 등록 후 master claude 를 tmux 로 띄운다(이미 떠 있으면 그대로).
     반환: (세션 이름, 새로 띄웠는지)."""
-    tmux_agent.tmux_bin()
+    runner.check()
     wt = store.FIXED_WT.get("_master") or store.ROOT
-    tmux_agent.mark_workspace(wt)
+    runner.mark_workspace(wt)
     ensure_master_claude(wt)
     write_tmux_settings(wt)
     store.ensure_room("_master", store.FIXED["_master"])
-    sess = tmux_agent.session_name("_master")
-    return sess, tmux_agent.start(sess, wt, MASTER_PROMPT)
+    sess = runner.session_name("_master")
+    return sess, runner.start(sess, wt, MASTER_PROMPT)
 
 
 def master_rewatch_tmux(dry, stamp):
     """[감시 켜기](tmux): master 세션이 있으면 감시 켜라는 글, 없으면 master 를 새로 띄운다."""
-    sess = tmux_agent.session_name("_master")
+    sess = runner.session_name("_master")
     if dry:
-        return sess if tmux_agent.alive(sess) else None
-    tmux_agent.tmux_bin()
+        return sess if runner.alive(sess) else None
+    runner.check()
     open(stamp, "w").write(str(time.time()))
-    if not tmux_agent.send_text(sess, REWATCH_TMUX):
+    if not runner.send_text(sess, REWATCH_TMUX):
         master_start()
     return sess
 
@@ -873,24 +887,26 @@ def doctor_checks(port=None):
     port = port or int(os.environ.get("AGENTTALK_PORT") or config.get("port", 4900))
     out = []
     v = sys.version_info
-    out.append((v >= (3, 9), f"Python {v.major}.{v.minor}", "Python 3.9 이상이 필요합니다: brew install python"))
+    out.append((v >= (3, 9), f"Python {v.major}.{v.minor}", "Python 3.9 이상이 필요합니다: " + ("install.ps1 을 다시 실행" if config.WIN else "brew install python")))
     out.append((os.path.isfile(config.PATH), "설정 파일(config.json)", f"{config.PATH} 가 없습니다. INSTALL.md 의 「설정 파일 만들기」대로 만들어 주세요."))
     if config.ORCA_ON:
         out.append((bool(shutil.which(config.ORCA_BIN)), "Orca(orca.enabled=true)", f"orca 명령을 찾지 못했습니다({config.ORCA_BIN}). Orca 없이 쓰려면 config.json 의 orca.enabled 를 false 로."))
+    elif runner.STREAM:  # tmux 없이: Claude Code 만, 창 없이(stream). 아래 Claude Code 점검이 곧 필요한 것
+        out.append((True, "에이전트 실행 방식: stream(Claude Code 만, 창 없이)", ""))
     else:
         try:
-            tmux_agent.tmux_bin()
+            runner.check()
             ok = True
-        except tmux_agent.TmuxMissing:
+        except runner.Missing:
             ok = False
         out.append((ok, "tmux(에이전트가 일하는 창)", "터미널에서 brew install tmux"))
-    out.append((bool(tmux_agent.claude_bin()), "Claude Code(claude)", "https://claude.com/claude-code 에서 설치해 주세요."))
+    out.append((bool(runner.claude_bin()), "Claude Code(claude)", "https://claude.com/claude-code 에서 설치해 주세요."))
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/config", timeout=3) as r:
             ok = r.status == 200
     except Exception:
         ok = False
-    out.append((ok, f"AgentTalk 서버(http://localhost:{port})", f"서버가 꺼져 있습니다: cd {shlex.quote(HERE)} && ./start.sh"))
+    out.append((ok, f"AgentTalk 서버(http://localhost:{port})", (f"서버가 꺼져 있습니다: 시작 메뉴 AgentTalk 또는 python {os.path.join(HERE, 'ctl.py')} start" if config.WIN else f"서버가 꺼져 있습니다: cd {shlex.quote(HERE)} && ./start.sh")))
     try:
         beat = int(open(os.path.join(store.ROOMS, f".watch-{store.MASTER}-all")).read().strip())
     except (OSError, ValueError):
@@ -899,9 +915,9 @@ def doctor_checks(port=None):
         fix = f"Orca 의 {store.MASTER} 터미널에서 Claude 에게 「감시 다시 켜」라고 하거나, 화면 master 방의 [감시 켜기]를 누르세요(README 「master 운영」)."
         up = False  # Orca 터미널이 살아 있는지 여기서는 모르므로 처리 중 유예 없이 90초 기준
     else:
-        fix = (f"python3 {os.path.join(HERE, 'at.py')} master-start (이미 떠 있으면 화면 master 방의 [감시 켜기]."
-               f" 창을 직접 보려면 {tmux_agent.attach_cmd(tmux_agent.session_name('_master'))}, 나올 때 Ctrl-b d)")
-        up = tmux_agent.alive(tmux_agent.session_name("_master"))
+        fix = (f"python3 {AT_PY} master-start (이미 떠 있으면 화면 master 방의 [감시 켜기]."
+               f" {'창을 직접 보려면' if not runner.STREAM else '하는 일은'} {runner.hint(runner.session_name('_master'))})")
+        up = runner.alive(runner.session_name("_master"))
         out.append((up, f"{store.MASTER}(총괄 비서) 실행", fix))
     ok, note = watch_state(time.time() - beat, up)
     mode = bypass_setting()
@@ -1159,25 +1175,25 @@ def main():
     elif a.cmd == "create":
         try:
             if not config.ORCA_ON and not a.no_agent:
-                tmux_agent.tmux_bin()  # 방만 만들어지고 에이전트가 안 뜨는 일이 없게 먼저 확인
+                runner.check()  # 방만 만들어지고 에이전트가 안 뜨는 일이 없게 먼저 확인
             print(*create_room(a.title, a.key, a.repo, agent=not a.no_agent))
-        except tmux_agent.TmuxMissing:
-            sys.exit(tmux_agent.MISSING_CLI)
+        except runner.Missing:
+            sys.exit(runner.MISSING_CLI)
     elif a.cmd == "launch":
         if not (a.room or a.room_pos):
             sys.exit("방 키 필요")
         try:
             launch(a.room or a.room_pos)
-        except tmux_agent.TmuxMissing:
-            sys.exit(tmux_agent.MISSING_CLI)
+        except runner.Missing:
+            sys.exit(runner.MISSING_CLI)
     elif a.cmd == "master-start":
         if config.ORCA_ON:
             sys.exit("Orca 를 쓰는 설정(orca.enabled=true)에서는 master 를 Orca 터미널에서 직접 엽니다(README 「master 운영」).")
         try:
             sess, new = master_start()
-        except tmux_agent.TmuxMissing:
-            sys.exit(tmux_agent.MISSING_CLI)
-        print(f"{'띄움' if new else '이미 실행 중'}: tmux 세션 {sess} (보려면 {tmux_agent.attach_cmd(sess)}, 나올 때 Ctrl-b d)")
+        except runner.Missing:
+            sys.exit(runner.MISSING_CLI)
+        print(f"{'띄움' if new else '이미 실행 중'}: {runner.NAME} 세션 {sess} (보려면 {runner.hint(sess)})")
     elif a.cmd == "doctor":
         sys.exit(cmd_doctor())
     elif a.cmd == "request-agent":

@@ -54,3 +54,21 @@ PERM_WAIT = int(get("permission_wait_sec", 1800))  # 권한 카드 답을 기다
 JIRA = get("jira", {})
 JIRA_SITE = (JIRA.get("site") or "").rstrip("/")
 JIRA_TARGETS = JIRA.get("transitions") or {}
+
+WIN = os.name == "nt"
+# 에이전트를 띄우는 방식: auto(tmux 가 있으면 tmux, 없으면 stream) / tmux / stream. Orca 를 켜면 쓰지 않음. 고르는 곳은 runner.py
+RUNNER = str(get("runner", "auto")).lower()
+
+
+def fwd(p):
+    """에이전트에게 주는 명령 속 경로: Windows 는 \\ 를 / 로(Git Bash·PowerShell 모두 받음). 그 밖은 그대로."""
+    return p.replace("\\", "/") if WIN and p else p
+
+
+def rule_path(p):
+    """Claude Code 권한 규칙의 절대 경로(//로 시작). 맥·리눅스 //Users/…, Windows //c/Users/…(드라이브 소문자, / 로)."""
+    r = os.path.realpath(p)
+    if WIN:
+        drive, rest = os.path.splitdrive(r)
+        return "//" + drive.rstrip(":").lower() + rest.replace("\\", "/")
+    return "/" + r

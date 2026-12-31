@@ -16,7 +16,7 @@ import json, os, re, shlex, signal, sys, time, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store, tmux_agent
+import config, runner, store
 from hook_chatlog import room_of
 
 ERR = os.path.join(HERE, "hook-error.log")
@@ -248,7 +248,7 @@ STATE = {"key": None, "card": None}  # 신호·오류 때 정리할 방·카드
 
 
 def attach_hint(key):
-    return f"{tmux_agent.attach_cmd(tmux_agent.session_name(key))} (나올 때 Ctrl-b d)"
+    return runner.hint(runner.session_name(key))
 
 
 def close_card(note):

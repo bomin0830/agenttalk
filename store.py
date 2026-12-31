@@ -336,10 +336,10 @@ def work_items():
 
 def _work_edit(fn):
     """.work.json 을 잠그고 고친다(여러 서브에이전트가 동시에 써도 안 겹치게). 지난 것은 이때 지운다."""
-    import fcntl
+    import filelock
     os.makedirs(ROOMS, exist_ok=True)
     with open(WORK + ".lock", "w") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+        filelock.lock(lk)
         d = work_items()
         r = fn(d)
         write_json(WORK, d)
