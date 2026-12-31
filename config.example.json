@@ -24,6 +24,8 @@
     "transitions": {"inprogress": "", "done": "", "pending": ""},
     "auto_rooms": false
   },
+  "runner": "auto",
+  "agent_cli": "auto",
   "orca": {
     "enabled": false,
     "bin": "orca",

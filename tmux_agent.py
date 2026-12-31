@@ -30,7 +30,8 @@ KEEP_EXACT = {"HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TERM", "COL
               "REQUESTS_CA_BUNDLE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "NODE_OPTIONS",
               "MAX_THINKING_TOKENS", "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "API_TIMEOUT_MS"}
 # CLAUDE_CODE_CLIENT_*: mTLS 인증서·키·암호, DISABLE_*·CLAUDE_CODE_DISABLE_*: 원격 전송·자동 업데이트 끄기 등
-KEEP_PREFIX = ("LC_", "ANTHROPIC_", "AWS_", "VERTEX_REGION_", "CLAUDE_CODE_CLIENT_", "DISABLE_", "CLAUDE_CODE_DISABLE_")
+KEEP_PREFIX = ("LC_", "ANTHROPIC_", "AWS_", "VERTEX_REGION_", "CLAUDE_CODE_CLIENT_", "DISABLE_", "CLAUDE_CODE_DISABLE_", "OPENAI_")
+KEEP_EXACT |= {"CODEX_HOME"}  # Codex 로그인·설정 위치
 KEEP_RE = re.compile(r"^BASH_\w*_TIMEOUT_MS$")
 BASE_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 
@@ -51,6 +52,58 @@ def claude_bin():
     cand = [home("~/.local/bin/claude"), home("~/.claude/local/claude"), home("~/.npm-global/bin/claude"),
             *sorted(glob.glob(home("~/.nvm/versions/node/*/bin/claude")), reverse=True), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
     return shutil.which("claude") or next((x for x in cand if os.path.isfile(x)), None)
+
+
+def codex_bin():
+    home = os.path.expanduser
+    cand = [home("~/.local/bin/codex"), home("~/.npm-global/bin/codex"), *sorted(glob.glob(home("~/.nvm/versions/node/*/bin/codex")), reverse=True),
+            "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
+    return shutil.which("codex") or next((x for x in cand if os.path.isfile(x)), None)
+
+
+# Codex(tmux 안의 codex TUI) 화면: 일하는 중 「Working (… • esc to interrupt)」, 승인 창 「Would you like to run the following command?」
+CODEX_DIALOG_RE = re.compile(r"Would you like to |Press enter to confirm or esc to cancel")
+CODEX_TRUST_RE = re.compile(r"Trust this folder\?")
+
+
+def codex_dialog(s):
+    return bool(CODEX_DIALOG_RE.search(s))
+
+
+def codex_idle(s):
+    """codex 입력창에서 기다리는 중인가(일하는 중·승인 창·신뢰 창 아님)."""
+    return "›" in s and "esc to interrupt" not in s and not codex_dialog(s) and not CODEX_TRUST_RE.search(s)
+
+
+def codex_cmd(cl, prompt, add_dirs=()):
+    """Codex 실행 인자. 샌드박스 workspace-write(작업 폴더 + add_dirs 만 쓰기, 네트워크 막힘) + 승인 on-request
+    (그 밖이 필요하면 codex 가 묻고, 서버가 방 [허용]/[거절] 카드로 넘긴다) — claude 를 기본 권한 모드로 띄우는 것과 맞춤."""
+    args = [cl, "--sandbox", "workspace-write", "--ask-for-approval", "on-request",
+            "--no-daemon"]  # 사용자의 다른 codex 와 공유 서버(daemon)를 같이 쓰지 않음(설정이 달라 「incompatible feature settings」 창이 뜸)
+    for d in dict.fromkeys(x for x in add_dirs if x):
+        args += ["--add-dir", d]
+    return args + [prompt]
+
+
+def accept_trust_codex(session, cwd, wait=20):
+    """codex 의 「Trust this folder?」 화면: AgentTalk 가 만든 cwd(표시 파일 있음)일 때만 「1. Trust and continue」(기본 선택)로 넘긴다."""
+    end = time.time() + wait
+    real = os.path.realpath(cwd)
+    while time.time() < end:
+        s = screen(session)
+        if CODEX_TRUST_RE.search(s):
+            if real not in s.replace("\n", "") or not os.path.isfile(os.path.join(real, MARK)):
+                return False
+            m = re.search(r"^\s*›\s*(?:\d+\.\s*)?(.*)$", s, re.M)
+            if not (m and m.group(1).lower().startswith("trust")):
+                return False
+            time.sleep(1)
+            _on(session, "send-keys", "-t", _pane(session), "Enter")
+            return True
+        if "esc to interrupt" in s or (codex_idle(s) and time.time() > end - wait + 10):  # 일을 시작했거나, 10초 넘게 입력창이면 신뢰 창 없음
+            return False
+        time.sleep(1)
+    return False
 
 
 def attach_cmd(session):
@@ -139,25 +192,30 @@ def alive(session):
     return _server(session) is not None
 
 
-def start(session, cwd, prompt):
-    """cwd 에서 claude 를 새 tmux 세션으로 띄운다(첫 프롬프트 포함). 이미 있으면 그대로 둔다. 반환: 새로 띄웠으면 True."""
+def start(session, cwd, prompt, cli="claude", add_dirs=()):
+    """cwd 에서 claude(또는 cli="codex" 면 codex)를 새 tmux 세션으로 띄운다(첫 프롬프트 포함). 이미 있으면 그대로 둔다. 반환: 새로 띄웠으면 True."""
     tmux_bin()
     if alive(session):
         return False
-    cl = claude_bin()
+    cl = codex_bin() if cli == "codex" else claude_bin()
     if not cl:
-        raise RuntimeError("claude(Claude Code)를 찾지 못했습니다: https://claude.com/claude-code 에서 설치해 주세요.")
+        raise RuntimeError("codex(Codex CLI)를 찾지 못했습니다: https://developers.openai.com/codex 안내대로 설치하고 codex login 해 주세요." if cli == "codex"
+                           else "claude(Claude Code)를 찾지 못했습니다: https://claude.com/claude-code 에서 설치해 주세요.")
     os.makedirs(cwd, exist_ok=True)
     env = []  # 시험·여러 설치용 설정 위치를 hook 까지 넘긴다
     for k in ("AGENTTALK_CONFIG", "AGENTTALK_ROOMS"):
         if os.environ.get(k):
             env += ["-e", f"{k}={os.environ[k]}"]
     cmd = " ".join(["env"] + [f"-u {shlex.quote(v)}" for v in unset_vars(extra=tmux_global_names())]
-                   + [shlex.quote("PATH=" + clean_path(claude=cl)), shlex.quote(cl), shlex.quote(prompt)])
+                   + [shlex.quote("PATH=" + clean_path(claude=cl))]
+                   + [shlex.quote(x) for x in (codex_cmd(cl, prompt, add_dirs) if cli == "codex" else [cl, prompt])])
     p = _tmux("new-session", "-d", "-s", session, "-x", "200", "-y", "50", "-c", cwd, *env, cmd)
     if p.returncode != 0:
         raise RuntimeError("tmux 세션 시작 실패: " + (p.stderr or p.stdout).strip()[:200])
-    accept_trust(session, cwd)
+    if cli == "codex":
+        accept_trust_codex(session, cwd)
+    else:
+        accept_trust(session, cwd)
     return True
 
 
@@ -250,11 +308,11 @@ def still_typed(s, text):
     return bool(lines) and text[:20].strip() in lines[-1]
 
 
-def interrupt(session):
-    """C-c 한 번(진행 중 턴 중단). 두 번 연달아 보내면 claude 가 꺼지므로 부르는 쪽이 간격을 지킨다."""
+def interrupt(session, key="C-c"):
+    """C-c 한 번(진행 중 턴 중단). 두 번 연달아 보내면 claude 가 꺼지므로 부르는 쪽이 간격을 지킨다. codex 는 key="Escape"."""
     if not alive(session):
         return False
-    _on(session, "send-keys", "-t", _pane(session), "C-c")
+    _on(session, "send-keys", "-t", _pane(session), key)
     return True
 
 

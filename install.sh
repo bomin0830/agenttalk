@@ -15,7 +15,8 @@ RUNNER=${AGENTTALK_RUNNER:-auto}
 [[ $RUNNER == auto || $RUNNER == tmux || $RUNNER == stream ]] || { echo "AGENTTALK_RUNNER 는 auto·tmux·stream 중 하나" >&2; exit 1; }
 # tmux 가 필요한 때: 직접 골랐거나, Claude Code 가 없을 때(auto 가 tmux 로 감)
 has_claude() { command -v claude >/dev/null || [[ -x $HOME/.local/bin/claude || -x $HOME/.claude/local/claude ]]; }
-want_tmux() { [[ $RUNNER == tmux ]] || { [[ $RUNNER == auto ]] && ! has_claude; }; }
+has_codex() { command -v codex >/dev/null || [[ -x $HOME/.local/bin/codex ]]; }
+want_tmux() { [[ $RUNNER == tmux ]] || { [[ $RUNNER == auto ]] && ! has_claude; }; }  # Claude Code 가 없으면 Codex(tmux 안)로
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\n❌ %s\n' "$*" >&2; exit 1; }
 
@@ -70,6 +71,7 @@ cp -R "$TMP/x/agenttalk/." "$DIR/"
 echo "설치 폴더: $DIR (v$(cat "$DIR/VERSION"))"
 
 # 4. 설정 파일(있으면 그대로 둠)
+if ! has_claude && has_codex; then echo "참고: Claude Code 가 없고 Codex 가 있어 에이전트를 Codex 로(tmux 안에서) 띄웁니다."; fi
 if [[ ! -f $DIR/config.json ]]; then
   PORT=${AGENTTALK_PORT:-4900}
   while lsof -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; do PORT=$((PORT + 10)); done
@@ -99,7 +101,8 @@ python3 "$DIR/at.py" doctor || true
 cat <<EOF
 
 ==> 설치 끝. 사람이 해야 할 것:
-  1. Claude Code 설치와 로그인(위 점검에 ❌ Claude Code 가 있으면): https://claude.com/claude-code 안내대로 설치한 뒤 터미널에서 claude 를 한 번 실행해 로그인
+  1. 에이전트 CLI 로그인: Claude Code(https://claude.com/claude-code, 터미널에서 claude 를 한 번 실행해 로그인) 또는
+     Codex(Claude Code 가 없을 때 자동으로 씀, tmux 필요: https://developers.openai.com/codex 안내대로 설치 뒤 codex login)
   2. master(총괄 비서) 켜기: python3 $DIR/at.py master-start
   3. 브라우저로 열기: http://localhost:$PORT
   4. 다시 점검: python3 $DIR/at.py doctor
