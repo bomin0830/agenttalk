@@ -8,6 +8,7 @@ docs/*
 !/docs/guide.html
 !/docs/site.css
 !/docs/site.js
+!/docs/img/
 !/docs/.nojekyll
 handoffs/
 state/

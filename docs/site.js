@@ -30,6 +30,25 @@
       done ? ok() : fail();
     });
   }
+  // 설치 명령 복사 뒤 「GitHub 별」 안내: 브라우저마다 한 번만(localStorage). 복사는 먼저 끝난다
+  var star = document.getElementById('star'), KEY = 'agenttalk-star-asked';
+  var NEXT = {
+    mac: '이제 터미널을 열고 ⌘ + V로 붙여 넣은 뒤 Enter를 누르세요.',
+    windows: '이제 PowerShell을 열고 Ctrl + V로 붙여 넣은 뒤 Enter를 누르세요.',
+    linux: '이제 터미널을 열고 Ctrl + Shift + V로 붙여 넣은 뒤 Enter를 누르세요.'
+  };
+  function asked() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
+  function askStar(panel) {
+    if (!star || !star.showModal || asked() || star.open) return;
+    try { localStorage.setItem(KEY, '1'); } catch (e) {}
+    document.getElementById('star-next').textContent = NEXT[panel] || NEXT.mac;
+    star.showModal();
+  }
+  if (star) {
+    star.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { star.close(); }); });
+    star.addEventListener('click', function (e) { if (e.target === star) star.close(); }); // 바깥(배경) 누르면 닫기
+  }
+
   document.querySelectorAll('.copy').forEach(function (btn) {
     var timer;
     btn.addEventListener('click', function () {
@@ -38,6 +57,8 @@
         btn.textContent = '복사됨'; btn.classList.add('done');
         clearTimeout(timer);
         timer = setTimeout(function () { btn.textContent = '복사'; btn.classList.remove('done'); }, 2000);
+        var panel = btn.closest('[data-panel]');
+        if (panel) askStar(panel.dataset.panel);
       }, function () {
         btn.textContent = '직접 복사해 주세요';
       });

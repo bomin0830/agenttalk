@@ -99,6 +99,7 @@ details p { margin: 0; padding: 0 18px 16px; color: var(--muted); font-size: 15p
 .box ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 15px; }
 .box ol li { margin-bottom: 4px; }
 .recipes { display: grid; gap: 12px; }
+.recipes > .box { min-width: 0; } /* 안의 긴 명령 줄 때문에 휴대폰에서 가로로 넘치지 않게 */
 ul.list { margin: 0; padding-left: 20px; color: var(--muted); }
 ul.list li { margin-bottom: 8px; }
 ul.list b { color: var(--text); }
@@ -129,3 +130,28 @@ td:first-child { color: var(--text); font-weight: 600; width: 32%; }
   td:first-child { width: 40%; }
   .guide-link { flex-direction: column; align-items: flex-start; }
 }
+
+/* 설치 명령 복사 뒤 별 누르기 안내(브라우저마다 한 번) */
+.modal { width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 0; color: var(--text); background: var(--bg); }
+.modal-in { position: relative; padding: 24px; }
+.modal::backdrop { background: rgba(20, 15, 25, .4); }
+.modal h2 { display: flex; align-items: center; gap: 10px; font-size: 19px; margin: 0 32px 8px 0; }
+.modal .ok { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 14px; flex-shrink: 0; }
+.modal p { margin: 0; }
+.modal .muted { color: var(--muted); font-size: 15px; }
+.modal hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+.modal .x { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; font-size: 22px; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.modal .x:hover { background: var(--bg-soft); color: var(--text); }
+.modal .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.btn { font: inherit; font-size: 15px; font-weight: 700; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px; padding: 9px 18px; cursor: pointer; text-decoration: none; text-align: center; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (max-width: 480px) { .modal .actions { flex-direction: column-reverse; } }
+
+/* 가이드 화면 캡처 */
+.shot { margin: 16px 0; }
+.shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+.shot figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.shots2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.shots2 .shot { margin: 16px 0 0; }
+ol.steps .shot, ol.steps .cmd { margin-top: 12px; }
+@media (max-width: 560px) { .shots2 { grid-template-columns: 1fr; } }

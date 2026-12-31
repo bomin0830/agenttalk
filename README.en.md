@@ -34,10 +34,18 @@
 curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | bash
 ```
 
-It installs Homebrew (if missing; asks for your Mac password), python3 and tmux, downloads the latest Release into `~/agenttalk`, creates `config.json` (only if missing), starts the server and runs the check (doctor). You only type your Mac password and install and log in to Claude Code (a paid Claude plan is needed). To install elsewhere, prefix `AGENTTALK_DIR=~/other-folder`.
+It installs Homebrew (if missing; asks for your Mac password), python3 (tmux only if Claude Code is missing or `AGENTTALK_RUNNER=tmux` is set), downloads the latest Release into `~/agenttalk`, creates `config.json` (only if missing), starts the server and runs the check (doctor). You only type your Mac password and install and log in to Claude Code (a paid Claude plan is needed). To install elsewhere, prefix `AGENTTALK_DIR=~/other-folder`. For the tmux mode with a visible terminal window, replace the final `bash` with `AGENTTALK_RUNNER=tmux bash`.
 
-> [!NOTE]
-> **Windows is in progress.** When it is ready, the [install page](https://bomin0830.github.io/agenttalk/) will show a one-line PowerShell command. See "Three ways to run" below.
+**Paste this into Windows PowerShell (beta):**
+
+```powershell
+irm https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.ps1 | iex
+```
+
+Without admin rights it installs Python (and Git via winget if missing) for the current user, asks whether to install Claude Code if it is missing (Enter = install), downloads the latest Release (`agenttalk.zip`) into `%LOCALAPPDATA%\AgentTalk`, creates `config.json` (`runner: stream`), adds Start menu shortcuts (start, stop, update) and start-at-login, then starts the server and opens the browser. You only log in to Claude (run `claude` in a new PowerShell window) and press [감시 켜기] (start watch) in the master room. Voice input is Mac only.
+
+> [!WARNING]
+> **Windows is beta.** It has not been tested on a real Windows PC yet (only PowerShell syntax checks and the stream runner on a Mac). If it fails, please open an [issue](https://github.com/bomin0830/agenttalk/issues).
 
 **Or paste this sentence into Claude Code:**
 
@@ -49,26 +57,35 @@ Clone it with gh repo clone bomin0830/agenttalk ~/agenttalk, then read ~/agentta
 
 ## ⏱ Quick start
 
-1. **Start master:** `python3 ~/agenttalk/at.py master-start` in the Terminal.
-2. **Open the browser:** http://localhost:4900 (or the port chosen at install). When the master room shows "master 감시: 켜짐" (watch: on), you are ready.
-3. **Give the first task:** [+ 추가] (Add) at the top left → a task name → [만들고 들어가기] (Create and enter). The room's agent starts within 10–20 seconds.
-4. **Answer cards:** on a decision card press an option ("권장" marks the agent's recommendation); on a permission card read it, then [허용] (Allow) or [거절] (Deny).
-5. **If stuck:** `python3 ~/agenttalk/at.py doctor` shows a fix under each ❌ line.
+1. **Skip permission prompts (recommended, once):** before starting master, paste this line into the Terminal (Windows: PowerShell). It adds `permissions.defaultMode: "bypassPermissions"` and `skipDangerousModePermissionPrompt: true` to the Claude Code settings file (`~/.claude/settings.json`, Windows `%USERPROFILE%\.claude\settings.json`), keeping other settings. Without it, every time master creates and directs other agents, [허용]/[거절] (allow/deny) cards pile up in the rooms and work stops until you answer.
+
+   ```sh
+   python3 -c "import json,os;p=os.path.expanduser('~/.claude/settings.json');os.makedirs(os.path.dirname(p),exist_ok=True);s=json.load(open(p,encoding='utf-8-sig')) if os.path.exists(p) else {};s.setdefault('permissions',{})['defaultMode']='bypassPermissions';s['skipDangerousModePermissionPrompt']=True;json.dump(s,open(p,'w',encoding='utf-8'),indent=2);print('saved:',p)"
+   ```
+
+   > [!CAUTION]
+   > With this setting agents delete files and run commands without asking. Use it only on your own computer and projects. Afterwards `doctor` shows a bypassPermissions ⚠️; that is expected. To undo, remove `"defaultMode": "bypassPermissions"` from that file. Agents already running must be restarted to pick it up.
+
+2. **Start master:** `python3 ~/agenttalk/at.py master-start` in the Terminal (Windows: press [감시 켜기] in the master room).
+3. **Open the browser:** http://localhost:4900 (or the port chosen at install). When the master room shows "master 감시: 켜짐" (watch: on), you are ready.
+4. **Give the first task:** [+ 추가] (Add) at the top left → a task name → [만들고 들어가기] (Create and enter). The room's agent starts within 10–20 seconds.
+5. **Answer cards:** on a decision card press an option ("권장" marks the agent's recommendation); on a permission card read it, then [허용] (Allow) or [거절] (Deny).
+6. **If stuck:** `python3 ~/agenttalk/at.py doctor` shows a fix under each ❌ line.
 
 Tips, recipes and troubleshooting are in the **[usage guide](https://bomin0830.github.io/agenttalk/guide.html)** (Korean). Screen-by-screen details in English: [docs/USER_GUIDE.en.md](docs/USER_GUIDE.en.md).
 
 ## Three ways to run
 
-There are three ways to launch agents. Option 2 (Mac) works today; the others are being built.
+You do not have to choose. With `runner: auto` (default) in `config.json`, option 1 is used if Claude Code is installed; otherwise option 2 if tmux is present; if neither, you are told to install Claude Code or use WSL2. Even with Claude Code you can pick option 2 with `"runner": "tmux"`. With Orca on (`orca.enabled: true`), Orca runs the agents.
 
 | Option | OS | Agents | Terminal window | Status |
 |---|---|---|---|---|
-| 1. Claude Code only (stream) | Any OS | Claude Code only | None (runs in the background) | Planned |
-| 2. Terminal mode (tmux) | Mac · Linux | Claude Code today; other terminal agent CLIs planned | Yes (`tmux attach` to watch it live) | **Mac default today** |
-| 3. Windows + WSL2 | Windows (optional) | Same as 2 | Yes | Planned |
+| 1. Claude Code direct (stream) | Mac · Windows · Linux | Claude Code | None (runs in the background; activity log `state/agents/<session>/activity.log`) | **Default** · tested on Mac · Windows is beta |
+| 2. Terminal mode (tmux) — a visible terminal window (`runner: tmux`) | Mac · Linux | Claude Code only for now; other agent CLIs (Codex etc.) planned | Yes (`tmux attach` to watch it live) | Optional |
+| 3. Windows + WSL2 | Windows (optional) | Same as 2 | Yes | Manual setup (not installed automatically) |
 
-- The installer picks for you: option 2 if tmux is present, otherwise option 1 (planned). Today the Mac installer installs tmux and sets up option 2.
-- Only Windows users who want option 2 need to turn on WSL2 (planned).
+- In option 1, permission requests come only as [허용]/[거절] cards in the room, and are denied if unanswered for `permission_wait_sec` (default 1800 s). With "Skip permission prompts" above, no cards appear.
+- Option 3: `wsl --install` in an admin PowerShell → in the Ubuntu window `sudo apt-get update && sudo apt-get install -y tmux python3 curl` → `curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | AGENTTALK_RUNNER=tmux bash`. It runs separately from the Windows install, so use only one.
 
 ## Contents (reference)
 
@@ -76,7 +93,7 @@ Reference material for setting things up by hand or using advanced features.
 
 - [Install and run (by hand)](#install-and-run-by-hand)
 - [Updates and releases](#updates-and-releases)
-- [Without Orca (tmux, default)](#without-orca-tmux-default)
+- [Without Orca (default)](#without-orca-default)
 - [Access from a phone or another device](#access-from-a-phone-or-another-device)
 - [Agent-side commands](#agent-side-commands)
 - [Running master (with Orca)](#running-master-with-orca)
@@ -94,8 +111,8 @@ For a first install, we recommend pasting the Claude Code sentence in [Install](
 
 | When | Requirements |
 |---|---|
-| Always | Python 3.9+, zsh (`start.sh` and `stop.sh` are zsh scripts and run with the macOS default shell; on Linux install zsh or run `python3 server.py`) |
-| Without Orca (default) | tmux, Claude Code |
+| Always | Python 3.9+, zsh (`start.sh` and `stop.sh` are zsh scripts and run with the macOS default shell; without zsh, `python3 ctl.py start`/`stop`/`status` does the same on any OS) |
+| Without Orca (default) | Claude Code (plus tmux if you pick the tmux mode) |
 | Optional | The [Orca](https://github.com/stablyai/orca) CLI (creates and closes agents automatically) |
 
 ```sh
@@ -114,12 +131,12 @@ cp config.example.json config.json   # change only what you need (defaults are u
 
 - The version is in the `VERSION` file (e.g. `0.1.0`). See it with `python3 at.py --version` or on the first line of `python3 at.py doctor`.
 - The server checks only the latest GitHub Release, at start and once a day (nothing is sent; offline or no Release is ignored). When a newer version exists, 「업데이트 있음 vX — update.sh 실행」 shows above the room list.
-- Update: `~/agenttalk/update.sh`. It downloads the new Release bundle and replaces only the code, keeping `config.json`, room data in `docs/` and `state/`. Edited `rules/*.md` files are kept and the new copy is saved next to them as `.new`. A running server is restarted.
-- Release (maintainer): bump `VERSION` and commit → merge to main → on main run `./release.sh <version>` → run the printed `gh release create …` command. The bundle is always named `agenttalk.tar.gz` (installs are counted by downloads of this Release asset; the automatic Source code archives are not counted).
+- Update: `~/agenttalk/update.sh` (Windows: Start menu "AgentTalk 업데이트" = `update.ps1`). It downloads the new Release bundle and replaces only the code, keeping `config.json`, room data in `docs/` and `state/`. Edited `rules/*.md` files are kept and the new copy is saved next to them as `.new`. A running server is restarted.
+- Release (maintainer): bump `VERSION` and commit → merge to main → on main run `./release.sh <version>` → run the printed `gh release create …` command. The bundles are always named `agenttalk.tar.gz` (Mac, Linux) and `agenttalk.zip` (Windows) (installs are counted by downloads of these two Release assets; the automatic Source code archives are not counted).
 
-## Without Orca (tmux, default)
+## Without Orca (default)
 
-With `orca.enabled: false` (default), agents run in tmux sessions. Requirements: tmux (`brew install tmux`), Claude Code.
+With `orca.enabled: false` (default) and the runner resolved to tmux (you set `"runner": "tmux"`, or Claude Code is missing and tmux is present), agents run in tmux sessions. Requirements: tmux (`brew install tmux`), Claude Code. The default (Claude Code installed) follows the "stream runner" section below.
 
 - **master (the general assistant):** `python3 at.py master-start` → tmux session `agenttalk-master` starts claude in the `fixed_rooms._master.worktree` folder (if not set, `<workspaces_dir>/master`) and writes the path of `rules/master.md` into that folder's `CLAUDE.md` so it is read with Read every time (`@` imports of files outside the folder are not used, because Claude Code does not read them until approved). The [감시 켜기] (turn on watch) button in the master room does the same (if master is running it sends a "turn on watch" line; if not, it starts master).
 - **Room agents:** [+ 추가] (add; a title is enough, the key is generated as `T-<MMDD>-<n>`) or the room's [에이전트 만들기] (create agent) button puts rules (`CLAUDE.local.md`) and hooks in `workspaces_dir` (default `~/agenttalk-work`)`/<key>` and starts the tmux session `agenttalk-<key>` right away. If a room with the same title already exists, you are taken to that room.
@@ -129,6 +146,16 @@ With `orca.enabled: false` (default), agents run in tmux sessions. Requirements:
 - **Trust prompt:** Claude's "Do you trust this folder?" prompt on first open is answered "Yes" automatically only in work folders AgentTalk made (the marker file `.agenttalk-workspace` exists and the path on screen is that folder).
 - **Viewing a session:** `tmux -L agenttalk attach -t agenttalk-<key>`, leave with `Ctrl-b d`. Sessions run on a dedicated tmux server (`-L agenttalk`, does not read `~/.tmux.conf`). Change the socket name with config `tmux_socket` (when one computer has more than one install). Questions you type directly in the terminal and their answers are also posted to the room (Stop hook `hook_chatlog.py`, registered automatically).
 - **First start:** When there are no rooms, the server creates a welcome message in the master room and an example room (`EXAMPLE-1`).
+
+<details>
+<summary><b>stream runner (Claude Code direct, default)</b></summary>
+
+- Each agent has its own Python host process (`stream_agent.py`) holding one `claude -p --input-format stream-json --output-format stream-json`. Agents keep running when the server restarts.
+- There is no terminal window. Tool calls, replies and permission requests go to the activity log shown in the room (`state/agents/<session>/activity.log`).
+- Permissions do not use the PermissionRequest hook; the host asks with a [허용]/[거절] card in the room. With no answer within `permission_wait_sec`, the request is denied.
+- [중단] (stop), [채팅방 나가기] (leave), [멈춤 — 다시 띄우기] (relaunch) and [감시 켜기] (start watch) work as in tmux mode. Other agent CLIs cannot be launched.
+
+</details>
 
 <details>
 <summary><b>Permission cards in detail</b></summary>
@@ -199,7 +226,7 @@ master is a Claude Code session that answers messages in rooms without a ticket 
 3. When [+ 추가] or [에이전트 생성 요청] (request agent) is used, watch prints `[에이전트 생성 요청] <key> …`. master checks the rule files and runs `python3 at.py launch --room <key>`. launch creates an Orca worktree at `<workspaces_dir>/<key>`, adds `CLAUDE.local.md` (paths to the rule files) and hooks, and starts Claude Code.
 4. When a room is finished: `python3 at.py leave --room <key>` (same as [채팅방 나가기]).
 
-In Orca mode, leaving the ticket key empty in [+ 추가] does not create a room; it posts a discussion message in the master room. With Orca off (`orca.enabled: false`), `at.py create` and `launch` start agents with tmux (see "Without Orca" above).
+In Orca mode, leaving the ticket key empty in [+ 추가] does not create a room; it posts a discussion message in the master room. With Orca off (`orca.enabled: false`), `at.py create` and `launch` start agents with the runner (stream by default, or tmux) (see "Without Orca" above).
 
 Ticket agent folders get the Stop hook (`hook_chatlog.py`) automatically. To also post an Orca master's terminal conversation to the room, add `python3 <this folder>/hook_chatlog.py` as a Claude Code Stop hook in the master folder.
 
@@ -220,7 +247,7 @@ Relative paths are based on `root`. Empty means the default.
 | `doc_dirs` | `["docs"]` | Folders the document panel may open |
 | `extra_image_dirs` | `[]` | Folders whose absolute-path images inside md files may be shown |
 | `master_name` | `master` | Name of the general agent that receives messages in rooms without an agent |
-| `fixed_rooms` | `_master` only | Always-present rooms. `title`, `owner` (answering agent), `worktree` (that agent's folder; empty means Orca: `root` / tmux: `<workspaces_dir>/master`), `own_watch` (true = excluded from `watch --all`) |
+| `fixed_rooms` | `_master` only | Always-present rooms. `title`, `owner` (answering agent), `worktree` (that agent's folder; empty means Orca: `root` / without Orca: `<workspaces_dir>/master`), `own_watch` (true = excluded from `watch --all`) |
 | `repos` | `[]` | With Orca: repo list in the [+ 추가] dialog (used when Orca's repo list cannot be read). Without Orca this field is not shown |
 | `capture_dir` | none (off) | Folder read by [최근 캡처 첨부] (attach latest capture), e.g. `~/Desktop`. Empty means the button attaches nothing |
 | `todo_dir` | `docs/todo` | Sending `/todo text` in the input box adds `- [ ] text (HH:mm)` to a dated `YYYY-MM-DD.md` here (`[key] text` in a ticket room). Today's file is pinned first in the master room's MD viewer |
@@ -236,9 +263,10 @@ Relative paths are based on `root`. Empty means the default.
 | `jira.jql`, `jira.auto_rooms` | my in-progress tickets, false | true = open rooms automatically every 5 minutes through Orca's Jira connection |
 | `orca.enabled` | false | Use the Orca CLI to create (`at.py launch`), close (`leave`) and interrupt agents, and list repos |
 | `orca.base_branch`, `agent_prompt_prefix`, `agent_plugins` | `main`, none, none | Base branch for agent worktrees, prefix for the first prompt, Claude Code plugins to enable |
-| `workspaces_dir` | Orca: none / tmux: `~/agenttalk-work` | Ticket agent work folders (`<folder>/<key>`). With Orca it must match where Orca actually creates worktrees |
+| `workspaces_dir` | Orca: none / without Orca: `~/agenttalk-work` | Ticket agent work folders (`<folder>/<key>`). With Orca it must match where Orca actually creates worktrees |
+| `runner` | `auto` | How agents run: `auto` (stream if Claude Code is installed, else tmux if present) / `tmux` / `stream`. Not used with Orca |
 | `tmux_socket` | `agenttalk` | (tmux) Name of AgentTalk's own tmux server (`tmux -L <name>`). Use different names for multiple installs |
-| `permission_wait_sec` | 1800 | (tmux) Seconds to wait for a permission card answer. After that only the card closes and the terminal prompt takes over |
+| `permission_wait_sec` | 1800 | Seconds to wait for a permission card answer. tmux: after that only the card closes and the terminal prompt takes over / stream: denied |
 | `agent_rules_file`, `master_rules_file` | `rules/ticket-agent-rules.md`, `rules/master.md` in this folder | Rule files agents read every time |
 | `orca_profile_db`, `hook_skip_prefixes` | Orca default location, `[]` | Used by the hook to skip automated prompts |
 

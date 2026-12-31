@@ -46,7 +46,7 @@
     </nav>
 
     <div class="read">
-      <p class="notice">이 가이드는 지금 Mac에서 쓰는 기본 설치(터미널 방식) 기준이에요. 「준비 중」이라고 적힌 것은 아직 만들고 있는 기능이에요. 실행 방식은 <a href="./#tiers">설치 페이지의 「실행 방식 3가지」</a>를 보세요.</p>
+      <p class="notice">이 가이드는 기본 실행 방식(Claude Code 직접 실행, Mac·Windows 공통) 기준이에요. 터미널(tmux) 방식이나 Windows(베타)에서 다른 점은 따로 적었어요. 실행 방식은 <a href="./#tiers">설치 페이지의 「실행 방식 3가지」</a>를 보세요.</p>
 
       <section id="overview">
         <h2>1. 한눈에 보기</h2>
@@ -57,15 +57,26 @@
           <div class="box"><p class="box-h">카드 = 내가 답할 것</p><p>고를 것·허락할 것이 있으면 카드가 올라와요. 버튼으로 답해요.</p></div>
         </div>
         <p>화면은 세 칸이에요. 왼쪽은 방 목록(진행중인 Task), 가운데는 대화, 오른쪽은 에이전트가 만든 문서(Markdown)를 읽는 칸이에요. 휴대폰 크기 화면에서는 아래 탭 [Task 목록]·[채팅방]·[문서]로 오가요.</p>
+        <figure class="shot"><img src="img/overview.webp" width="1360" height="820" loading="lazy" alt="AgentTalk 화면 전체. 왼쪽에 방 목록, 가운데에 예시 방 대화와 결정 카드, 오른쪽에 문서 칸이 있다"><figcaption>컴퓨터 화면: 왼쪽 방 목록 · 가운데 대화 · 오른쪽 문서 칸</figcaption></figure>
+        <div class="shots2">
+          <figure class="shot"><img src="img/mobile-list.webp" width="780" height="1688" loading="lazy" alt="휴대폰 크기 화면의 방 목록. 아래에 Task 목록·채팅방·문서 탭이 있다"><figcaption>휴대폰: 방 목록</figcaption></figure>
+          <figure class="shot"><img src="img/mobile-room.webp" width="780" height="1688" loading="lazy" alt="휴대폰 크기 화면의 방 대화. 보고 글과 결정 카드가 보인다"><figcaption>휴대폰: 채팅방</figcaption></figure>
+        </div>
       </section>
 
       <section id="first">
         <h2>2. 처음 10분</h2>
         <ol class="steps">
+          <li><b>권한 묻기 건너뛰기 설정(권장, 처음 한 번)</b><span>에이전트는 파일을 만들거나 명령을 실행할 때마다 허락을 물어요. 그대로 두면 master가 다른 에이전트를 만들어 일을 시킬 때도 방마다 [허용]/[거절] 카드가 쌓이고, 답할 때까지 일이 멈춰요. master를 켜기 전에 터미널(Windows는 PowerShell)에 아래 한 줄을 붙여 넣으면 Claude Code 설정 파일(<code>~/.claude/settings.json</code>, Windows는 <code>%USERPROFILE%\.claude\settings.json</code>)에 「묻지 않고 진행」이 저장돼요. 있던 다른 설정은 그대로 둬요. 이미 켜진 에이전트는 다시 켜야 적용돼요.</span>
+            <div class="cmd"><code>python3 -c "import json,os;p=os.path.expanduser('~/.claude/settings.json');os.makedirs(os.path.dirname(p),exist_ok=True);s=json.load(open(p,encoding='utf-8-sig')) if os.path.exists(p) else {};s.setdefault('permissions',{})['defaultMode']='bypassPermissions';s['skipDangerousModePermissionPrompt']=True;json.dump(s,open(p,'w',encoding='utf-8'),indent=2);print('saved:',p)"</code><button type="button" class="copy" aria-live="polite">복사</button></div>
+            <p class="note" style="margin:0 0 8px"><b>안전 안내</b> — 이 설정을 하면 에이전트가 파일 지우기·명령 실행도 묻지 않고 해요. 내 컴퓨터, 내 프로젝트에서만 쓰세요. 회사 서버나 중요한 자료가 있는 곳에서는 하지 마세요. 설정 뒤에는 <code>doctor</code>가 「bypassPermissions」 ⚠️를 보여 주는데, 이 설정 때문이라 정상이에요. 되돌리려면 그 파일에서 <code>"defaultMode": "bypassPermissions"</code> 줄을 지워요.</p>
+          </li>
           <li><b>브라우저로 열기</b><span>설치가 끝나면 나온 주소(보통 http://localhost:4900)를 열어요.</span></li>
-          <li><b>master 켜졌는지 보기</b><span>master 방 위에 「master 감시: 켜짐」이 보이면 준비 끝이에요. 「꺼짐」이면 옆의 [감시 켜기]를 눌러요.</span></li>
+          <li><b>master 켜졌는지 보기</b><span>master 방 위에 「master 감시: 켜짐」이 보이면 준비 끝이에요. 「꺼짐」이면 옆의 [감시 켜기]를 눌러요.</span>
+            <figure class="shot"><img src="img/master.webp" width="1360" height="820" loading="lazy" alt="master 방. 위쪽 빨간 띠에 「master 감시: 꺼짐」과 [감시 켜기] 버튼이 있고, 환영 글과 예시 대화가 보인다"><figcaption>master 방: 「꺼짐」이면 오른쪽 위 [감시 켜기]</figcaption></figure></li>
           <li><b>예시 방 둘러보기</b><span>왼쪽 목록의 「예시 방」을 열면 보고·결정 카드가 어떻게 생겼는지 볼 수 있어요. 진짜 에이전트는 없어요. 다 봤으면 [채팅방 나가기]로 치워요.</span></li>
-          <li><b>첫 일 맡기기</b><span>왼쪽 위 [+ 추가] → 일 이름(예: 가족 여행 일정 짜기) → [만들고 들어가기]. 10~20초 안에 담당 에이전트가 일을 시작해요.</span></li>
+          <li><b>첫 일 맡기기</b><span>왼쪽 위 [+ 추가] → 일 이름(예: 가족 여행 일정 짜기) → [만들고 들어가기]. 10~20초 안에 담당 에이전트가 일을 시작해요.</span>
+            <figure class="shot"><img src="img/add.webp" width="1360" height="820" loading="lazy" alt="[+ 추가]를 누르면 뜨는 「새 일 추가」 창. 일 이름 칸과 [만들고 들어가기] 버튼이 있다"><figcaption>[+ 추가] → 일 이름 → [만들고 들어가기]</figcaption></figure></li>
         </ol>
       </section>
 
@@ -114,13 +125,17 @@
             </tbody>
           </table>
         </div>
+        <div class="shots2">
+          <figure class="shot"><img src="img/decision-card.webp" width="640" height="446" loading="lazy" alt="결정 요청 카드. 글 말투를 고르는 선택지 A·B·C가 있고 A에 「권장」 표시가 있다"><figcaption>결정 요청 카드(「권장」이 에이전트가 권하는 안)</figcaption></figure>
+          <figure class="shot"><img src="img/permission-card.webp" width="640" height="487" loading="lazy" alt="권한 카드. 「허락이 필요해요 — 파일 만들기·고치기」 제목 아래 [허용]과 [거절] 선택지가 있다"><figcaption>권한 카드: 내용을 읽고 [허용] 또는 [거절]</figcaption></figure>
+        </div>
         <p>카드가 여러 장 한꺼번에 오면 한 장 크기로 묶여요. 번호 탭이나 ‹ ›로 넘기고, [권장안으로 나머지 모두 선택]을 두 번 누르면 권장안이 있는 남은 카드에 한꺼번에 답해요(권한 카드는 그대로 남아요).</p>
         <div class="callout">
           <p class="callout-h">주의</p>
           <ul>
             <li>권한 카드 제목 앞의 「⚠ 지우기」「⚠ 인터넷에 올리기」「⚠ 관리자 권한」 같은 표지는 조심하라는 뜻이에요. 표지가 없어도 내용을 읽고 누르세요. 모르겠으면 [거절]하고 「무엇을 하려는 건지 쉽게 설명해 줘」라고 물어요.</li>
             <li>「⚠ AgentTalk 우회」「⚠ 사용자 답 대신하기」는 거절을 권해요.</li>
-            <li>권한 카드에 30분 동안 답하지 않으면 카드는 「닫힘」이 되고, 에이전트는 터미널 권한 창에서 기다려요. <a href="#trouble">문제 해결</a>을 보세요.</li>
+            <li>권한 카드에 30분 동안 답하지 않으면 카드는 「닫힘」이 되고 그 일은 거절로 처리돼요. 방에 다시 부탁하면 돼요. 터미널(tmux) 방식에서는 에이전트가 터미널 권한 창에서 기다려요. <a href="#trouble">문제 해결</a>을 보세요.</li>
             <li>권한 카드는 보안 장치가 아니에요. 꼭 막아야 하는 명령은 Claude Code 권한 설정(deny)으로 막으세요.</li>
           </ul>
         </div>
@@ -134,8 +149,12 @@
           <li><b>문서</b> — 글에 붙은 문서를 누르면 오른쪽 칸에서 열려요. 원문 [복사]도 돼요.</li>
           <li><b>왼쪽 탭</b> — [결정필요]만 보면 내가 답할 방만 모여요. [진행중]은 일하고 있는 방이에요.</li>
           <li><b>브라우저 알림</b> — 왼쪽 위 [알림 켜기]를 누르면 새 결정·질문·완료·답장을 알려 줘요(아직 허용·차단하지 않은 브라우저에서만 보여요).</li>
-          <li><b>업데이트 알림</b> — 새 버전이 나오면 방 목록 위에 「업데이트 있음 vX — update.sh 실행」이 떠요. 터미널에서 <code>~/agenttalk/update.sh</code>를 실행하면 대화·설정은 그대로 두고 코드만 바꿔요.</li>
+          <li><b>업데이트 알림</b> — 새 버전이 나오면 방 목록 위에 「업데이트 있음 vX — update.sh 실행」이 떠요. 터미널에서 <code>~/agenttalk/update.sh</code>를 실행하면 대화·설정은 그대로 두고 코드만 바꿔요. Windows에서는 「update.ps1 실행」으로 뜨고, 시작 메뉴 「AgentTalk 업데이트」를 눌러요.</li>
         </ul>
+        <div class="shots2">
+          <figure class="shot"><img src="img/room-list.webp" width="310" height="820" loading="lazy" alt="왼쪽 방 목록. 위에 업데이트 알림, 전체·결정필요·진행중 탭, 고정 방 master와 예시 방들이 있다"><figcaption>방 목록과 [결정필요]·[진행중] 탭</figcaption></figure>
+          <figure class="shot"><img src="img/update-notice.webp" width="310" height="160" loading="lazy" alt="방 목록 위의 「업데이트 있음 v0.2.0 — update.sh 실행」 알림"><figcaption>업데이트 알림</figcaption></figure>
+        </div>
       </section>
 
       <section id="tips">
@@ -144,7 +163,7 @@
           <li><b>방 하나엔 일 하나.</b> 다른 일이 생기면 새 방을 만들어요. 섞이지 않아야 에이전트가 헷갈리지 않아요.</li>
           <li><b>첫 글에 세 가지를 적어요.</b> 무엇을 원하는지, 언제 끝난 걸로 볼지, 하지 말 것. 예: 「3박 4일 제주 일정 표로. 하루 이동 2시간 이내. 예약은 하지 마.」</li>
           <li><b>에이전트는 권장안으로 알아서 진행해요.</b> 지우기·돈 드는 일·남에게 보내기·계정처럼 되돌리기 어려운 일만 먼저 물어요. 더 자주 묻게 하고 싶으면 「바꾸기 전에 매번 물어봐」라고 말해요.</li>
-          <li><b>권한 카드는 읽고 눌러요.</b> 바로 [허용]만 누르지 마세요. 설치 때 Claude Code 권한 모드를 <code>bypassPermissions</code>로 두면 카드가 아예 안 떠요.</li>
+          <li><b>권한 카드는 읽고 눌러요.</b> 바로 [허용]만 누르지 마세요. <a href="#first">처음 10분</a> 1단계(권한 묻기 건너뛰기)를 했으면 카드가 아예 안 떠요.</li>
           <li><b>비밀번호·토큰은 방에 쓰지 않아요.</b> 방 글은 암호화 없이 파일로 저장되고 에이전트도 읽어요. 로그인은 직접 하고 「했어」라고만 알려요.</li>
           <li><b>결과가 마음에 안 들면 바로 말해요.</b> 「너무 길어. 반으로 줄여 줘」처럼 고칠 점을 짧게 써요.</li>
           <li><b>끝난 방은 나가요.</b> [채팅방 나가기]로 에이전트를 끄고 방을 보관해요. 만든 파일은 남아요.</li>
@@ -196,6 +215,7 @@
               <li>담당 에이전트는 꺼진 채 남아 있어요. 각 방의 [멈춤 — 다시 띄우기]를 눌러요. 같은 폴더에서 다시 켜져요.</li>
             </ol>
             <div class="cmd"><code>~/agenttalk/start.sh &amp;&amp; python3 ~/agenttalk/at.py master-start</code><button type="button" class="copy" aria-live="polite">복사</button></div>
+            <p>Windows에서는 로그인하면 서버가 자동으로 켜져요. 시작 메뉴 「AgentTalk」로 열고 master 방의 [감시 켜기]를 눌러요.</p>
           </div>
           <div class="box">
             <h3>휴대폰에서도 보고 싶어요</h3>
@@ -217,7 +237,7 @@
               <tr><td>꺼진 에이전트 다시 켜기</td><td>방 위 [멈춤 — 다시 띄우기]</td></tr>
               <tr><td>master가 답이 없을 때</td><td>master 방 위 [감시 켜기]</td></tr>
               <tr><td>끝난 방 치우기</td><td>[채팅방 나가기] → [나가기 및 에이전트 종료]. 대화는 보관되고 파일은 남아요</td></tr>
-              <tr><td>화면(서버) 끄기</td><td>터미널에서 <code>~/agenttalk/stop.sh</code>. 에이전트는 계속 떠 있어요</td></tr>
+              <tr><td>화면(서버) 끄기</td><td>터미널에서 <code>~/agenttalk/stop.sh</code>(Windows: 시작 메뉴 「AgentTalk 끄기」). 에이전트는 계속 떠 있어요</td></tr>
             </tbody>
           </table>
         </div>
@@ -231,16 +251,16 @@
           <table>
             <thead><tr><th>증상</th><th>해결</th></tr></thead>
             <tbody>
-              <tr><td>브라우저에서 화면이 안 열려요</td><td>서버가 꺼져 있어요. 터미널에서 <code>~/agenttalk/start.sh</code></td></tr>
+              <tr><td>브라우저에서 화면이 안 열려요</td><td>서버가 꺼져 있어요. 터미널에서 <code>~/agenttalk/start.sh</code>(Windows: 시작 메뉴 「AgentTalk」)</td></tr>
               <tr><td>master가 답이 없어요</td><td>「master 감시: 꺼짐」이면 [감시 켜기]. master 방에 권한 카드가 떠 있으면 먼저 답해요</td></tr>
               <tr><td>담당 에이전트가 답이 없어요</td><td>[멈춤 — 다시 띄우기]가 보이면 눌러요. 답하지 않은 권한 카드가 있는지도 봐요</td></tr>
-              <tr><td>권한 카드가 전혀 안 떠요</td><td>Claude Code 권한 모드가 <code>bypassPermissions</code>예요. doctor가 ⚠️로 어느 파일인지 알려 줘요</td></tr>
-              <tr><td>카드가 「닫힘」이 되고 에이전트가 멈췄어요</td><td>30분 동안 답이 없어 터미널 권한 창으로 넘어갔어요. 방에 남은 <code>tmux -L agenttalk attach -t …</code> 명령을 터미널에 붙여 넣고 답해요. 나올 때는 Ctrl-b 다음 d</td></tr>
+              <tr><td>권한 카드가 전혀 안 떠요</td><td>Claude Code 권한 모드가 <code>bypassPermissions</code>예요(처음 10분 1단계를 했다면 정상). 카드를 쓰고 싶으면 doctor ⚠️가 알려 주는 파일에서 그 줄을 지워요</td></tr>
+              <tr><td>카드가 「닫힘」이 되고 에이전트가 멈췄어요</td><td>30분 동안 답이 없어 거절로 처리됐어요. 방에 다시 부탁해요. 터미널(tmux) 방식이면 터미널 권한 창으로 넘어간 거예요. 방에 남은 <code>tmux -L agenttalk attach -t …</code> 명령을 터미널에 붙여 넣고 답해요. 나올 때는 Ctrl-b 다음 d</td></tr>
               <tr><td>[최근 캡처 첨부]가 안 돼요</td><td>설정 <code>capture_dir</code>에 스크린샷 폴더를 넣고 서버를 다시 켜요</td></tr>
             </tbody>
           </table>
         </div>
-        <p>그래도 안 되면 doctor 결과를 Claude Code에 붙여 넣고 고쳐 달라고 하세요. 버그는 <a href="https://github.com/bomin0830/agenttalk/issues">GitHub Issues</a>에 남겨 주세요.</p>
+        <p>Windows에서는 PowerShell에서 <code>python3 "$env:LOCALAPPDATA\AgentTalk\at.py" doctor</code>로 점검해요. 그래도 안 되면 doctor 결과를 Claude Code에 붙여 넣고 고쳐 달라고 하세요. 버그는 <a href="https://github.com/bomin0830/agenttalk/issues">GitHub Issues</a>에 남겨 주세요.</p>
       </section>
     </div>
   </div>
