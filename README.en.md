@@ -1,7 +1,7 @@
 <h1 align="center">AgentTalk</h1>
 
 <p align="center">
-  A tool on your own computer for handing work to several AI agents (Claude Code) and talking with them in browser chat rooms
+  A local multi-agent chat app: hand work to several Claude Code agents and talk with them in browser chat rooms
 </p>
 
 <p align="center">
@@ -18,6 +18,8 @@
 </p>
 
 ![Room with a decision card and progress reports](screenshots/room.png)
+
+AgentTalk is a local web UI for Claude Code. Run several AI coding agents at once and work with them through agent chat, like a messenger.
 
 **One room per task.** Each task gets its own room and its own agent, and the agents work at the same time. Agents post reports, questions and decision cards in the room; you answer with buttons in the browser. The UI text and the guide are in plain Korean, written for non-developers.
 
