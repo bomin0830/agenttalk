@@ -110,8 +110,8 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 
 ## 폰 등 다른 기기에서 접속
 
-1. `remote_network`에 접속을 허용할 대역을 넣는다(예: Tailscale `100.64.0.0/10`). 기본값 `null`은 이 컴퓨터(loopback)에서만 열린다.
-2. `extra_hosts`에 그 기기가 쓰는 주소(Tailscale IP·호스트 이름)를 넣고 서버를 다시 띄운다.
+1. `remote_network`에 접속을 허용할 대역을 넣는다(예: `<내 VPN 대역>`). 기본값 `null`은 이 컴퓨터(loopback)에서만 열린다.
+2. `extra_hosts`에 그 기기가 쓰는 주소(`<내 VPN 주소>`·호스트 이름)를 넣고 서버를 다시 띄운다.
 3. 처음 한 번 `http://<주소>:<포트>/?t=<토큰>`으로 연다. 토큰은 서버가 처음 뜰 때 만든 `state/phone-token` 파일의 값이다. 한 번 열면 쿠키가 남아 다음부터는 `?t=` 없이 열린다.
 4. 토큰을 옮기기 번거로우면 `python3 at.py pair-code`가 내는 6자리 1회용 코드(10분)를 `?t=<코드>`로 써도 된다.
 
@@ -190,7 +190,7 @@ Orca 모드에서 [+ 추가]에 티켓 키를 비우면 방을 만들지 않고 
 | `chatlog_dirs` | `{}` | 방별 지난 대화 md 폴더 `{방 키: 폴더}` |
 | `events_dir` | 없음 | 옛 로그 형식으로도 내보낼 폴더(없으면 끔) |
 | `extra_hosts` | `[]` | 폰 등 다른 기기에서 접속할 때 쓰는 IP·호스트 이름 |
-| `remote_network` | 없음(로컬만) | 토큰을 받고 접속을 허용할 대역(예: Tailscale `100.64.0.0/10`). `null`이면 로컬만 |
+| `remote_network` | 없음(로컬만) | 토큰을 받고 접속을 허용할 대역(예: `<내 VPN 대역>`). `null`이면 로컬만 |
 | `tunnel_hosts` | `[]`(꺼짐) | 토큰을 받고 접속을 허용할 터널 주소 끝부분(예: `.ngrok-free.app`, `.ngrok-free.dev`, `.trycloudflare.com`). `.app`처럼 이름 칸이 하나뿐인 값은 무시. 포트가 붙은 주소는 거부 |
 | `utc_offset_hours` | 9 | 시간 표시 기준 |
 | `jira.site` | 없음 | 예: `https://<사이트>.atlassian.net`. 비우면 Jira 버튼을 숨긴다. 채우면 `~/.config/agenttalk/jira.env` 토큰이 자동으로 쓰인다 |

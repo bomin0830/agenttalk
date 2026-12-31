@@ -18,7 +18,7 @@ HOSTS, TLS_HOSTS = _hosts(PORT), _hosts(TLS_PORT)
 # https 인증서: mkcert(CAROOT=state/ca)로 만든 것. 루트 공개 인증서(rootCA.pem)만 /ca.pem 으로 내려준다(rootCA-key.pem 은 절대 안 내보냄)
 TLS_CERT, TLS_KEY = os.path.join(HERE, "state", "tls", "cert.pem"), os.path.join(HERE, "state", "tls", "key.pem")
 CA_PEM = os.path.join(HERE, "state", "ca", "rootCA.pem")
-# 폰 접속: loopback 은 바로 통과, remote_network 대역(예: Tailscale 100.64.0.0/10, 기본 꺼짐)은 토큰 쿠키 필요, 그 밖(같은 Wi-Fi 등)은 403
+# 폰 접속: loopback 은 바로 통과, remote_network 대역(예: <내 VPN 대역>, 기본 꺼짐)은 토큰 쿠키 필요, 그 밖(같은 Wi-Fi 등)은 403
 TAILNET = ipaddress.ip_network(config.get("remote_network")) if config.get("remote_network") else None
 # 터널(ngrok·cloudflared 등): 터널 프로그램이 이 컴퓨터 안에서 붙으므로 loopback 으로 보인다. 아래 헤더가 하나라도 있으면 터널로 보고 토큰을 요구한다
 PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-server", "forwarded",

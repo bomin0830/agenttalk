@@ -110,8 +110,8 @@ With `orca.enabled: false` (default), agents run in tmux sessions. Requirements:
 
 ## Access from a phone or another device
 
-1. Put the allowed network range in `remote_network` (for example Tailscale `100.64.0.0/10`). The default `null` opens only on this computer (loopback).
-2. Put the address the device uses (Tailscale IP, host name) in `extra_hosts` and restart the server.
+1. Put the allowed network range in `remote_network` (for example `<your VPN range>`). The default `null` opens only on this computer (loopback).
+2. Put the address the device uses (`<your VPN address>`, host name) in `extra_hosts` and restart the server.
 3. The first time, open `http://<address>:<port>/?t=<token>`. The token is the value in `state/phone-token`, created when the server first starts. After that a cookie is kept, so `?t=` is not needed.
 4. If moving the token is a hassle, use the 6-digit one-time code (10 minutes) from `python3 at.py pair-code` as `?t=<code>`.
 
@@ -190,7 +190,7 @@ Relative paths are based on `root`. Empty means the default.
 | `chatlog_dirs` | `{}` | Past-conversation md folders per room `{room key: folder}` |
 | `events_dir` | none | Folder to also export the old log format to (off if empty) |
 | `extra_hosts` | `[]` | IPs and host names used when connecting from a phone or another device |
-| `remote_network` | none (local only) | Network range allowed with a token (e.g. Tailscale `100.64.0.0/10`). `null` = local only |
+| `remote_network` | none (local only) | Network range allowed with a token (e.g. `<your VPN range>`). `null` = local only |
 | `tunnel_hosts` | `[]` (off) | Tunnel address endings allowed with a token (e.g. `.ngrok-free.app`, `.ngrok-free.dev`, `.trycloudflare.com`). Values with only one label, such as `.app`, are ignored. Addresses with a port are rejected |
 | `utc_offset_hours` | 9 | Time zone for displayed times |
 | `jira.site` | none | e.g. `https://<site>.atlassian.net`. Empty hides the Jira button. When set, the token in `~/.config/agenttalk/jira.env` is used |
