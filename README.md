@@ -1,7 +1,7 @@
 <h1 align="center">AgentTalk</h1>
 
 <p align="center">
-  AI 코딩 에이전트(Claude Code)와 사람이 티켓 단위 대화방으로 주고받는 로컬 웹 도구
+  AI 에이전트(Claude Code) 여러 명에게 일을 맡기고, 브라우저 채팅방에서 주고받는 내 컴퓨터 안의 도구
 </p>
 
 <p align="center">
@@ -12,23 +12,32 @@
 <p align="center">
   <b>한국어</b> | <a href="README.en.md">English</a>
   &nbsp;·&nbsp;
-  처음 쓰는 분: <a href="docs/USER_GUIDE.ko.md"><b>사용자 가이드</b></a> (<a href="docs/USER_GUIDE.en.md">English guide</a>)
+  <a href="https://bomin0830.github.io/agenttalk/"><b>설치 페이지</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://bomin0830.github.io/agenttalk/guide.html"><b>사용 가이드</b></a>
 </p>
 
 ![결정 카드와 진행 보고가 있는 방](screenshots/room.png)
 
-티켓 1개 = 방 1개. 에이전트는 `at.py`로 보고·질문·결정 카드를 올리고, 사람은 브라우저에서 답한다.
-Python 표준 라이브러리만 쓰고, 데이터는 방 폴더의 jsonl 파일에 쌓인다. 화면 글자는 한국어다.
+**방 하나에 일 하나.** 일마다 방을 만들면 그 일만 맡는 담당 에이전트가 붙어 동시에 일합니다. 에이전트는 방에 보고·질문·결정 카드를 올리고, 사람은 브라우저에서 버튼으로 답합니다. 개발자가 아니어도 쓸 수 있게 화면과 안내는 쉬운 한국어로 되어 있습니다.
 
-## 🚀 빠른 시작
+- **master = 총괄 비서.** 맨 위 master 방에서 아직 정하지 않은 일을 상의하면, 일이 정해질 때 담당 방을 만들어 맡깁니다.
+- **카드로 답하기.** 고를 것은 결정 카드, 허락할 것은 [허용]/[거절] 권한 카드로 옵니다.
+- **기다리는 동안 토큰 0.** 에이전트는 내 글이 올 때까지 멈춰 있다가 글이 오면 깨어납니다.
+- **설치가 가볍습니다.** Python 표준 라이브러리만 쓰고, 데이터는 내 컴퓨터의 방 폴더 파일에 쌓입니다.
 
-**맥 터미널에 한 줄을 붙여 넣으세요:**
+## 🚀 설치 (한 줄)
+
+**Mac 터미널에 붙여 넣으세요:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | bash
 ```
 
-Homebrew(없으면, 맥 비밀번호를 물음)·python3·tmux를 깔고, 최신 Release를 `~/agenttalk`에 받아 `config.json`(없을 때만)을 만들고 서버를 켠 뒤 점검(doctor)까지 한다. 사람이 할 것은 맥 비밀번호 입력과 Claude Code 설치·로그인뿐이다. 설치 폴더는 `AGENTTALK_DIR=~/다른폴더`를 앞에 붙여 바꾼다.
+Homebrew(없으면, 맥 비밀번호를 물음)·python3·tmux를 깔고, 최신 Release를 `~/agenttalk`에 받아 `config.json`(없을 때만)을 만들고 서버를 켠 뒤 점검(doctor)까지 합니다. 사람이 할 것은 맥 비밀번호 입력과 Claude Code 설치·로그인(유료 Claude 구독 필요)뿐입니다. 설치 폴더는 `AGENTTALK_DIR=~/다른폴더`를 앞에 붙여 바꿉니다.
+
+> [!NOTE]
+> **Windows는 준비 중입니다.** 준비되면 [설치 페이지](https://bomin0830.github.io/agenttalk/)에 PowerShell 한 줄 명령이 나옵니다. 아래 「실행 방식 3가지」 참고.
 
 **또는 Claude Code에 이 문장을 붙여 넣으세요:**
 
@@ -36,14 +45,35 @@ Homebrew(없으면, 맥 비밀번호를 물음)·python3·tmux를 깔고, 최신
 gh repo clone bomin0830/agenttalk ~/agenttalk 로 받은 뒤 ~/agenttalk/INSTALL.md 를 읽고 그 순서대로 AgentTalk를 설치해 줘
 ```
 
-> [!NOTE]
-> Homebrew·gh가 없으면 먼저 설치하고 `gh auth login`(아무 GitHub 계정)을 마친 뒤에 붙여 넣으세요. 레포: https://github.com/bomin0830/agenttalk
+(Homebrew·gh가 없으면 먼저 설치하고 `gh auth login`(아무 GitHub 계정)을 마친 뒤에 붙여 넣으세요.)
 
-설치가 끝나면 브라우저에서 http://localhost:4900 (기본 포트)을 연다. 쓰는 법은 [사용자 가이드](docs/USER_GUIDE.ko.md)에 있다.
+## ⏱ 빠른 시작
 
-## 목차
+1. **master 켜기:** 터미널에서 `python3 ~/agenttalk/at.py master-start`
+2. **브라우저로 열기:** http://localhost:4900 (설치 때 포트가 바뀌었으면 그 번호). master 방 위에 「master 감시: 켜짐」이 보이면 준비 끝입니다.
+3. **첫 일 맡기기:** 왼쪽 위 [+ 추가] → 일 이름(예: 가족 여행 일정 짜기) → [만들고 들어가기]. 10~20초 안에 담당 에이전트가 일을 시작합니다.
+4. **카드에 답하기:** 결정 카드는 선택지 버튼(「권장」이 에이전트가 권하는 안), 권한 카드는 내용을 읽고 [허용]/[거절].
+5. **막히면 점검:** `python3 ~/agenttalk/at.py doctor` — ❌ 줄마다 해결 방법이 나옵니다.
 
-- [특징](#-특징)
+잘 쓰는 요령·상황별 방법·문제 해결은 **[사용 가이드](https://bomin0830.github.io/agenttalk/guide.html)**에 있습니다(자세한 화면 설명: [docs/USER_GUIDE.ko.md](docs/USER_GUIDE.ko.md)).
+
+## 실행 방식 3가지
+
+에이전트를 어떻게 띄우는지에 따라 세 가지입니다. 지금 되는 것은 2번(Mac)이고, 나머지는 만들고 있습니다.
+
+| 방식 | OS | 쓸 수 있는 에이전트 | 터미널 창 | 상태 |
+|---|---|---|---|---|
+| 1. Claude Code 전용(stream) | 모든 OS | Claude Code만 | 없음(뒤에서 돎) | 준비 중 |
+| 2. 터미널 방식(tmux) | Mac · Linux | 지금은 Claude Code. 다른 터미널 에이전트 CLI는 준비 중 | 있음(`tmux attach`로 직접 볼 수 있음) | **지금 Mac 기본** |
+| 3. Windows + WSL2 | Windows(선택) | 2번과 같음 | 있음 | 준비 중 |
+
+- 설치 프로그램이 고릅니다: tmux가 있으면 2번, 없으면 1번(준비 중). 지금 Mac 설치는 tmux를 함께 깔아 2번으로 설치합니다.
+- Windows에서 2번을 쓰고 싶은 분만 WSL2를 켜면 됩니다(준비 중).
+
+## 목차 (참고 자료)
+
+아래는 직접 설치·설정하거나 고급 기능을 쓰는 분을 위한 참고 자료입니다.
+
 - [설치·실행 (직접 할 때)](#설치실행-직접-할-때)
 - [업데이트·릴리스](#업데이트릴리스)
 - [Orca 없이 쓰기 (tmux, 기본)](#orca-없이-쓰기-tmux-기본)
@@ -54,21 +84,13 @@ gh repo clone bomin0830/agenttalk ~/agenttalk 로 받은 뒤 ~/agenttalk/INSTALL
 - [보안](#-보안)
 - [라이선스](#라이선스)
 
-## ✨ 특징
-
-- **티켓 1개 = 방 1개.** 방마다 대화·첨부·Markdown 문서가 따로 있다.
-- **결정 카드.** 에이전트가 선택지(`A|라벨|권장|이유`)를 올리면 사람이 브라우저에서 고르고, 고른 답이 에이전트에게 돌아간다.
-- **기다리는 동안 토큰 0.** `at.py watch --until-event`는 사람 글이 올 때까지 멈춰 있다가 글을 출력하고 끝난다. 기다리는 에이전트는 모델 토큰을 쓰지 않는다.
-- **Python 표준 라이브러리만.** pip 설치가 없다. 브라우저 화면은 `vendor/`의 `marked`·`DOMPurify`를 쓴다.
-- **Markdown 뷰어.** 글에 붙은 문서가 옆 칸에서 열린다.
-
 | 옆 칸에 열린 Markdown 문서 | 사람이 A를 고른 뒤의 결정 카드 |
 |---|---|
 | ![옆 칸에 열린 Markdown 문서](screenshots/doc-viewer.png) | ![사람이 A를 고른 뒤의 결정 카드](screenshots/decision-answered.png) |
 
 ## 설치·실행 (직접 할 때)
 
-처음 설치는 [빠른 시작](#-빠른-시작)의 한 문장으로 Claude Code에 맡기는 것을 권한다([INSTALL.md](INSTALL.md) 순서대로 한다). 직접 하려면 아래.
+처음 설치는 [설치](#-설치-한-줄)의 「Claude Code에 붙여 넣는」 한 문장으로 Claude Code에 맡기는 것을 권한다([INSTALL.md](INSTALL.md) 순서대로 한다). 직접 하려면 아래.
 
 | 구분 | 필요한 것 |
 |---|---|

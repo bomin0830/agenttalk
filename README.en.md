@@ -1,7 +1,7 @@
 <h1 align="center">AgentTalk</h1>
 
 <p align="center">
-  A local web tool where AI coding agents (Claude Code) and a human talk through per-ticket chat rooms
+  A tool on your own computer for handing work to several AI agents (Claude Code) and talking with them in browser chat rooms
 </p>
 
 <p align="center">
@@ -12,23 +12,32 @@
 <p align="center">
   <a href="README.md">한국어</a> | <b>English</b>
   &nbsp;·&nbsp;
-  New here? Read the <a href="docs/USER_GUIDE.en.md"><b>User Guide</b></a> (<a href="docs/USER_GUIDE.ko.md">한국어 가이드</a>)
+  <a href="https://bomin0830.github.io/agenttalk/"><b>Install page</b></a> (Korean)
+  &nbsp;·&nbsp;
+  <a href="https://bomin0830.github.io/agenttalk/guide.html"><b>Usage guide</b></a> (Korean) · <a href="docs/USER_GUIDE.en.md">User Guide (English)</a>
 </p>
 
 ![Room with a decision card and progress reports](screenshots/room.png)
 
-One ticket = one room. Agents post reports, questions and decision cards with the `at.py` command; the human answers in the browser.
-The server uses only the Python standard library, and room data is stored as jsonl files in each room folder. The UI text is in Korean.
+**One room per task.** Each task gets its own room and its own agent, and the agents work at the same time. Agents post reports, questions and decision cards in the room; you answer with buttons in the browser. The UI text and the guide are in plain Korean, written for non-developers.
 
-## 🚀 Quick start
+- **master = your coordinator.** Talk through undecided work in the master room at the top; once a task is clear, master opens a room for it.
+- **Answer with cards.** Choices come as decision cards; permission requests come as [Allow]/[Deny] cards.
+- **No tokens while an agent waits.** An agent blocks until your message arrives, then wakes up.
+- **Light install.** Python standard library only; data stays in room folders on your computer.
 
-**Paste one line into the Mac Terminal:**
+## 🚀 Install (one line)
+
+**Paste this into the Mac Terminal:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | bash
 ```
 
-It installs Homebrew (if missing; asks for your Mac password), python3 and tmux, downloads the latest Release into `~/agenttalk`, creates `config.json` (only if missing), starts the server and runs the check (doctor). You only type your Mac password and install and log in to Claude Code. To install elsewhere, prefix `AGENTTALK_DIR=~/other-folder`.
+It installs Homebrew (if missing; asks for your Mac password), python3 and tmux, downloads the latest Release into `~/agenttalk`, creates `config.json` (only if missing), starts the server and runs the check (doctor). You only type your Mac password and install and log in to Claude Code (a paid Claude plan is needed). To install elsewhere, prefix `AGENTTALK_DIR=~/other-folder`.
+
+> [!NOTE]
+> **Windows is in progress.** When it is ready, the [install page](https://bomin0830.github.io/agenttalk/) will show a one-line PowerShell command. See "Three ways to run" below.
 
 **Or paste this sentence into Claude Code:**
 
@@ -36,15 +45,37 @@ It installs Homebrew (if missing; asks for your Mac password), python3 and tmux,
 Clone it with gh repo clone bomin0830/agenttalk ~/agenttalk, then read ~/agenttalk/INSTALL.md and install AgentTalk by following it step by step
 ```
 
-> [!NOTE]
-> If Homebrew or gh is missing, install them first and finish `gh auth login` (any GitHub account) before pasting. Repo: https://github.com/bomin0830/agenttalk
+(If Homebrew or gh is missing, install them first and finish `gh auth login` with any GitHub account.)
 
-When the install finishes, open http://localhost:4900 (default port) in your browser. The [User Guide](docs/USER_GUIDE.en.md) explains how to use it.
+## ⏱ Quick start
 
-## Contents
+1. **Start master:** `python3 ~/agenttalk/at.py master-start` in the Terminal.
+2. **Open the browser:** http://localhost:4900 (or the port chosen at install). When the master room shows "master 감시: 켜짐" (watch: on), you are ready.
+3. **Give the first task:** [+ 추가] (Add) at the top left → a task name → [만들고 들어가기] (Create and enter). The room's agent starts within 10–20 seconds.
+4. **Answer cards:** on a decision card press an option ("권장" marks the agent's recommendation); on a permission card read it, then [허용] (Allow) or [거절] (Deny).
+5. **If stuck:** `python3 ~/agenttalk/at.py doctor` shows a fix under each ❌ line.
 
-- [Features](#-features)
+Tips, recipes and troubleshooting are in the **[usage guide](https://bomin0830.github.io/agenttalk/guide.html)** (Korean). Screen-by-screen details in English: [docs/USER_GUIDE.en.md](docs/USER_GUIDE.en.md).
+
+## Three ways to run
+
+There are three ways to launch agents. Option 2 (Mac) works today; the others are being built.
+
+| Option | OS | Agents | Terminal window | Status |
+|---|---|---|---|---|
+| 1. Claude Code only (stream) | Any OS | Claude Code only | None (runs in the background) | Planned |
+| 2. Terminal mode (tmux) | Mac · Linux | Claude Code today; other terminal agent CLIs planned | Yes (`tmux attach` to watch it live) | **Mac default today** |
+| 3. Windows + WSL2 | Windows (optional) | Same as 2 | Yes | Planned |
+
+- The installer picks for you: option 2 if tmux is present, otherwise option 1 (planned). Today the Mac installer installs tmux and sets up option 2.
+- Only Windows users who want option 2 need to turn on WSL2 (planned).
+
+## Contents (reference)
+
+Reference material for setting things up by hand or using advanced features.
+
 - [Install and run (by hand)](#install-and-run-by-hand)
+- [Updates and releases](#updates-and-releases)
 - [Without Orca (tmux, default)](#without-orca-tmux-default)
 - [Access from a phone or another device](#access-from-a-phone-or-another-device)
 - [Agent-side commands](#agent-side-commands)
@@ -53,21 +84,13 @@ When the install finishes, open http://localhost:4900 (default port) in your bro
 - [Security](#-security)
 - [License](#license)
 
-## ✨ Features
-
-- **One ticket = one room.** Each room has its own conversation, attachments and Markdown documents.
-- **Decision cards.** An agent posts options (`A|label|recommended|reason`); the human picks one in the browser and the choice goes back to the agent.
-- **No tokens while an agent waits.** `at.py watch --until-event` blocks until a human message arrives, then prints it and exits, so a waiting agent does not spend model tokens.
-- **Python standard library only.** No pip install. The browser UI uses `marked` and `DOMPurify` from `vendor/`.
-- **Markdown viewer.** Documents attached to a post open in a side panel.
-
 | Markdown document opened in the side panel | Decision card after the human picked option A |
 |---|---|
 | ![Markdown document opened in the side panel](screenshots/doc-viewer.png) | ![Decision card after the human picked option A](screenshots/decision-answered.png) |
 
 ## Install and run (by hand)
 
-For a first install, we recommend pasting the sentence in [Quick start](#-quick-start) into Claude Code (it follows [INSTALL.md](INSTALL.md)). To do it by hand, see below.
+For a first install, we recommend pasting the Claude Code sentence in [Install](#-install-one-line) into Claude Code (it follows [INSTALL.md](INSTALL.md)). To do it by hand, see below.
 
 | When | Requirements |
 |---|---|
