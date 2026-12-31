@@ -18,7 +18,8 @@ import config, procs, tmux_agent
 
 PREFIX = tmux_agent.PREFIX
 BASE = os.path.join(HERE, "state", "agents")
-MISSING = "Claude Code(claude)를 찾지 못했습니다: https://claude.com/claude-code 안내대로 설치하고 한 번 실행해 로그인한 뒤 다시 눌러 주세요."
+MISSING = ("Claude Code(claude)를 찾지 못했습니다: https://claude.com/claude-code 안내대로 설치하고 한 번 실행해 로그인한 뒤 다시 눌러 주세요."
+           + (" 다른 에이전트 CLI 를 쓰려면 WSL2(Ubuntu) 안에 설치하세요(install.ps1 끝의 안내)." if config.WIN else ""))
 MISSING_CLI = MISSING.replace("다시 눌러 주세요", "같은 명령을 다시 실행해 주세요")
 # Windows 에서 새 claude 에 넘길 시스템 변수(이것이 없으면 프로그램이 제대로 안 뜬다)
 WIN_KEEP = {"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",

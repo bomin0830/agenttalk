@@ -3,7 +3,8 @@
 # 하는 일: Python(이 사용자 전용)·Git(있으면 건너뜀)·Claude Code 설치 → 최신 Release 묶음(agenttalk.zip) 받아 풀기
 #   → config.json(없을 때만) → 시작 메뉴 바로가기·로그인 때 자동 시작 → 서버 켜고 브라우저 열기 → 점검(doctor)
 # 바꿀 수 있는 값(환경변수): AGENTTALK_DIR(설치 폴더, 기본 %LOCALAPPDATA%\AgentTalk), AGENTTALK_WORK(작업 폴더, 기본 %USERPROFILE%\agenttalk-work),
-#   AGENTTALK_PORT(기본 4900, 쓰는 중이면 4910·4920… 중 빈 번호), AGENTTALK_URL(묶음 주소, 시험용), AGENTTALK_DRYRUN=1(확인만, 아무것도 안 바꿈)
+#   AGENTTALK_PORT(기본 4900, 쓰는 중이면 4910·4920… 중 빈 번호), AGENTTALK_URL(묶음 주소, 시험용), AGENTTALK_DRYRUN=1(확인만, 아무것도 안 바꿈),
+#   AGENTTALK_YES=1(Claude Code 설치를 묻지 않고 진행)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # 내려받기 진행 막대가 PowerShell 5 에서 매우 느림
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
@@ -84,10 +85,18 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 
 # 3. Claude Code(공식 설치 방법: irm https://claude.ai/install.ps1 | iex, 관리자 권한 필요 없음)
 $ClaudeBin = Join-Path $env:USERPROFILE '.local\bin'
+$NoClaude = $false
 if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $ClaudeBin 'claude.exe'))) {
-  Say 'Claude Code 설치'
-  Do-Step 'irm https://claude.ai/install.ps1 | iex (새 PowerShell 에서)' {
-    powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex' | Out-Host
+  Say 'Claude Code 가 없습니다'
+  Write-Host 'AgentTalk 는 Windows 에서 Claude Code 에이전트를 씁니다(창 없이). 다른 에이전트 CLI(Codex 등)는 Windows 에서 바로 쓸 수 없고 WSL2 가 필요합니다(맨 끝 안내).'
+  $ans = if ($Dry -or $env:AGENTTALK_YES -eq '1') { 'y' } else { Read-Host 'Claude Code 를 지금 설치할까요? [Y/n]' }
+  if ($ans -match '^(|y|yes|예|네)$') {
+    Do-Step 'irm https://claude.ai/install.ps1 | iex (새 PowerShell 에서)' {
+      powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex' | Out-Host
+    }
+  } else {
+    $NoClaude = $true
+    Write-Host 'Claude Code 설치를 건너뜁니다. 나중에 설치하려면: irm https://claude.ai/install.ps1 | iex'
   }
 }
 if (Test-Path (Join-Path $ClaudeBin 'claude.exe')) { Do-Step "사용자 PATH 에 $ClaudeBin 더하기" { Add-UserPath $ClaudeBin } }
@@ -160,9 +169,10 @@ Write-Host @"
   3. 다음부터는 시작 메뉴 「AgentTalk」로 엽니다(로그인하면 서버는 자동으로 켜짐). 새 버전: 시작 메뉴 「AgentTalk 업데이트」.
   음성 입력은 Windows 에서 쓸 수 없습니다(맥 전용).
 
+$(if ($NoClaude) { "※ Claude Code 를 설치하지 않아 지금은 에이전트를 띄울 수 없습니다. Claude Code 를 설치하거나, 다른 에이전트 CLI 를 쓰려면 아래 WSL2 를 따르세요.`n" })
 선택: 전체 기능(다른 에이전트 CLI·터미널 화면)이 필요하면 WSL2
   1) 관리자 PowerShell 에서: wsl --install   (다시 시작 후 Ubuntu 사용자 이름·비밀번호를 정함)
   2) Ubuntu 창에서: sudo apt-get update && sudo apt-get install -y tmux python3 curl
-  3) Ubuntu 창에서: curl -fsSL https://raw.githubusercontent.com/$Repo/main/install.sh | bash
+  3) Ubuntu 창에서: curl -fsSL https://raw.githubusercontent.com/$Repo/main/install.sh | AGENTTALK_RUNNER=tmux bash
   (WSL2 는 자동으로 설치하지 않습니다. 위 Windows 설치와 따로 돌아가므로 하나만 쓰세요.)
 "@

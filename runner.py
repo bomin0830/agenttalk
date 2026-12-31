@@ -1,18 +1,27 @@
 """에이전트 실행 방식 고르기(Orca 를 끈 설치). config.json runner: auto(기본) / tmux / stream.
-auto = tmux 가 있으면 tmux(지금과 같음: 터미널 화면, 다른 에이전트 CLI), 없으면 stream(Claude Code 만, 모든 OS — Windows 기본).
+auto 순서: ① claude(Claude Code)가 있으면 stream(창 없이, 맥·Windows 같음) ② 없고 tmux 가 있으면 tmux
+③ 둘 다 없으면 stream 으로 두고, 띄울 때 「Claude Code 설치 또는 WSL2」 안내(MISSING)를 낸다.
+맥에서 터미널 화면이 필요하면 runner 를 tmux 로 고른다. 주의: tmux runner 도 지금은 claude 만 띄운다(다른 에이전트 CLI 설정 없음).
 두 모듈은 같은 함수(start·alive·screen·idle·send_text·interrupt·close·session_name·attach_cmd·claude_bin·mark_workspace)를 둔다.
 """
 import config, tmux_agent
 
 
+def _has_tmux():
+    try:
+        tmux_agent.tmux_bin()
+        return True
+    except tmux_agent.TmuxMissing:
+        return False
+
+
 def _pick():
     if config.RUNNER in ("tmux", "stream"):
         return config.RUNNER
-    try:
-        tmux_agent.tmux_bin()
-        return "tmux"
-    except tmux_agent.TmuxMissing:
+    import stream_agent
+    if stream_agent.claude_bin():
         return "stream"
+    return "tmux" if _has_tmux() else "stream"
 
 
 NAME = _pick()

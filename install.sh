@@ -1,15 +1,21 @@
 #!/bin/bash
 # AgentTalk 한 줄 설치(맥):
 #   curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | bash
-# 하는 일: Homebrew(없으면)·python3·tmux 설치(tmux 는 실패해도 계속: 창 없이 Claude Code 만으로 실행). 리눅스(WSL2)는 apt 로 미리 설치 → 최신 Release 묶음(agenttalk.tar.gz) 받아 풀기 → config.json(없을 때만) → 서버 켜기 → doctor
+# 하는 일: Homebrew(없으면)·python3 설치, tmux 는 Claude Code 가 없거나 AGENTTALK_RUNNER=tmux 일 때만 설치(실패해도 계속). 리눅스(WSL2)는 apt 로 미리 설치 → 최신 Release 묶음(agenttalk.tar.gz) 받아 풀기 → config.json(없을 때만) → 서버 켜기 → doctor
 # 바꿀 수 있는 값(환경변수): AGENTTALK_DIR(설치 폴더, 기본 ~/agenttalk), AGENTTALK_WORK(작업 폴더, 기본 ~/agenttalk-work),
-#   AGENTTALK_PORT(기본 4900, 쓰는 중이면 4910·4920… 중 빈 번호), AGENTTALK_URL(묶음 주소, 시험용)
+#   AGENTTALK_PORT(기본 4900, 쓰는 중이면 4910·4920… 중 빈 번호), AGENTTALK_URL(묶음 주소, 시험용),
+#   AGENTTALK_RUNNER(auto 기본: Claude Code 가 있으면 창 없이 / tmux: 터미널 화면 방식을 고름 → config.json runner)
 set -euo pipefail
 
 REPO=bomin0830/agenttalk
 DIR=${AGENTTALK_DIR:-$HOME/agenttalk}
 WORK=${AGENTTALK_WORK:-$HOME/agenttalk-work}
 URL=${AGENTTALK_URL:-https://github.com/$REPO/releases/latest/download/agenttalk.tar.gz}
+RUNNER=${AGENTTALK_RUNNER:-auto}
+[[ $RUNNER == auto || $RUNNER == tmux || $RUNNER == stream ]] || { echo "AGENTTALK_RUNNER 는 auto·tmux·stream 중 하나" >&2; exit 1; }
+# tmux 가 필요한 때: 직접 골랐거나, Claude Code 가 없을 때(auto 가 tmux 로 감)
+has_claude() { command -v claude >/dev/null || [[ -x $HOME/.local/bin/claude || -x $HOME/.claude/local/claude ]]; }
+want_tmux() { [[ $RUNNER == tmux ]] || { [[ $RUNNER == auto ]] && ! has_claude; }; }
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\n❌ %s\n' "$*" >&2; exit 1; }
 
@@ -25,14 +31,14 @@ LINUX=0; [[ $(uname -s) == Linux ]] && LINUX=1
 if ((LINUX)); then
   command -v python3 >/dev/null && python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
     die "python3(3.9 이상)이 필요합니다: sudo apt-get update && sudo apt-get install -y python3 tmux 를 실행한 뒤 다시 실행하세요."
-  command -v tmux >/dev/null || echo "참고: tmux 가 없어 에이전트는 창 없이(Claude Code 만) 뜹니다. 터미널 화면·다른 에이전트 CLI 를 쓰려면 sudo apt-get install -y tmux"
+  if want_tmux && ! command -v tmux >/dev/null; then echo "참고: tmux 가 필요합니다(터미널 화면 방식): sudo apt-get install -y tmux"; fi
 else
 if ! command -v brew >/dev/null; then
   for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [[ -x $b ]] && eval "$("$b" shellenv)" && break; done
 fi
 need=()
 command -v python3 >/dev/null && python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || need+=(python)
-command -v tmux >/dev/null || need+=(tmux)
+want_tmux && ! command -v tmux >/dev/null && need+=(tmux)
 if ((${#need[@]})) && ! command -v brew >/dev/null; then
   say "Homebrew 설치 — 맥 비밀번호를 물으면 입력해 주세요(화면에 글자가 안 보여도 입력되고 있습니다)"
   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/tty
@@ -41,12 +47,12 @@ if ((${#need[@]})) && ! command -v brew >/dev/null; then
   echo "참고: 새 터미널에서도 brew 를 쓰려면 Homebrew 설치 끝 「Next steps」의 두 줄을 실행하세요."
 fi
 
-# 2. python3(3.9 이상)·tmux. tmux 는 설치에 실패해도 계속(에이전트를 창 없이 Claude Code 만으로 띄움)
+# 2. python3(3.9 이상)·tmux(필요할 때만). tmux 는 설치에 실패해도 계속
 if ((${#need[@]})); then
   say "설치: ${need[*]}"
   if [[ " ${need[*]} " == *" python "* ]]; then brew install python; fi
   if [[ " ${need[*]} " == *" tmux "* ]]; then
-    brew install tmux || echo "참고: tmux 설치 실패 — 에이전트는 창 없이(Claude Code 만) 뜹니다. 나중에 brew install tmux 하면 자동으로 tmux 를 씁니다."
+    brew install tmux || echo "참고: tmux 설치 실패 — 나중에 brew install tmux 로 설치하세요."
   fi
 fi
 fi
@@ -71,6 +77,7 @@ if [[ ! -f $DIR/config.json ]]; then
 {
   "port": $PORT,
   "orca": {"enabled": false},
+  "runner": "$RUNNER",
   "workspaces_dir": "$WORK",
   "fixed_rooms": {
     "_master": {"title": "master", "owner": "master", "worktree": "$WORK/master"}
