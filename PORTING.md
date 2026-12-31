@@ -53,3 +53,11 @@
 
 - Claude 로그인(처음 한 번 `claude` 실행)과 Claude 구독. 설치 스크립트가 대신할 수 없다.
 - Windows 실제 PC 시험(이 맥에서는 pwsh 문법 검사까지만).
+
+## 시험 결과(맥, claude 2.1.358, 시험 포트 4977)
+
+- stream: master + 에이전트 2개 동시 실행, 사용자 글 → 답, 권한 카드 [허용]→실행·[거절]→실행 안 함, 에이전트끼리 방으로 주고받기(A→B 부탁, B→A 「PONG」, A→사용자 보고), 중단(interrupt), 방 나가기(프로세스 정리), [감시 켜기]로 master 새로 띄우기: 모두 됨.
+- 백그라운드 Bash(watch)가 끝나면 claude 가 새 턴을 스스로 시작함(stream-json 에서도 task_notification 으로 깨어남) → 감시 루프가 그대로 동작.
+- tmux(맥): 설정 파일(.claude/settings.local.json)이 develop 과 같음, master 띄우기·답 받기 됨. install.sh 는 맥에서 끝까지 됨.
+- Windows 실제 PC: 확인 못 함(install.ps1·update.ps1·PowerShell hook·msvcrt 잠금·ctypes 프로세스 확인).
+- 따로 발견(이 작업 전부터): 새 claude 의 폴더 신뢰 화면에 「Accessing workspace:」 줄이 없어 tmux runner 가 신뢰 화면을 자동으로 넘기지 못함(tmux_agent.trust_key). stream 은 이 화면이 없음.
