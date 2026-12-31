@@ -234,6 +234,14 @@ def card(r, sess):
 def _scan():
     pids = _procs()
     cwds = _cwds(pids)
+    try:  # stream runner 에이전트(창 없이 뜬 claude)는 상태 파일로도 더한다(Windows 처럼 ps·lsof 가 없어도 보이게)
+        import stream_agent
+        for i, cwd in enumerate(stream_agent.running().values()):
+            if cwd not in cwds.values():
+                pids.append(-1 - i)
+                cwds[-1 - i] = cwd
+    except Exception:
+        pass
     wt, keys = _room_map()
     seen = set()
     rooms = {}

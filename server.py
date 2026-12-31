@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store, at, tmux_agent, welcome, webpush, sessions
+import config, store, at, runner, welcome, webpush, sessions
 
 PORT = int(os.environ.get("AGENTTALK_PORT") or config.get("port", 4900))
 TLS_PORT = int(os.environ.get("AGENTTALK_TLS_PORT", str(PORT + 1)))  # https(브라우저 알림용). 같은 핸들러·같은 _gate
@@ -356,8 +356,8 @@ def watch_target(key):
     info = store.room_info(key) or {}
     if not key.startswith("_") and at.has_agent(key):
         d = store.room_dir(key)
-        return (info.get("agent") or {}).get("tmux") or tmux_agent.session_name(key), os.path.join(d, ".watch-agent"), os.path.join(d, ".cursor-agent"), key
-    return (tmux_agent.session_name("_master"), os.path.join(store.ROOMS, f".watch-{store.MASTER}-all"),
+        return (info.get("agent") or {}).get("tmux") or runner.session_name(key), os.path.join(d, ".watch-agent"), os.path.join(d, ".cursor-agent"), key
+    return (runner.session_name("_master"), os.path.join(store.ROOMS, f".watch-{store.MASTER}-all"),
             os.path.join(store.room_dir(key), f".cursor-{store.MASTER}-all"), "_master")
 
 
@@ -382,15 +382,15 @@ def nudge_watch(key, mid, limit=600, step=5):
                 pass
             if time.time() - t0 < NUDGE_AFTER or _age(hb) < NUDGE_STALE:
                 continue
-            if not tmux_agent.alive(sess):
+            if not runner.alive(sess):
                 return  # 세션이 없으면 화면의 「멈춤 — 다시 띄우기」에 맡김
-            if perm_pending(perm_room) or not tmux_agent.idle(tmux_agent.screen(sess)):
+            if perm_pending(perm_room) or not runner.idle(runner.screen(sess)):
                 continue  # 빈 입력창에서 쉬고 있을 때만(작업 중·권한 창·선택 창이면 글자가 그 창으로 들어간다)
             with _nudge_lock:
                 if time.time() - _nudged.get(sess, 0) < NUDGE_COOLDOWN:
                     return
                 _nudged[sess] = time.time()
-            tmux_agent.send_text(sess, NUDGE_TEXT)
+            runner.send_text(sess, NUDGE_TEXT)
             return
         except Exception:
             return
@@ -400,7 +400,7 @@ def session_alive(key, info):
     """(tmux 설치) 그 방 에이전트 tmux 세션이 살아 있나. Orca·고정 방은 None(화면에서 쓰지 않음)."""
     if config.ORCA_ON or key.startswith("_"):
         return None
-    return tmux_agent.alive((info.get("agent") or {}).get("tmux") or tmux_agent.session_name(key))
+    return runner.alive((info.get("agent") or {}).get("tmux") or runner.session_name(key))
 
 
 def owner(key):
@@ -1010,7 +1010,8 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {"root": store.ROOT, "roomsRel": os.path.relpath(store.ROOMS, store.ROOT) + "/",
                                     "master": store.MASTER, "mode": "orca" if config.ORCA_ON else "tmux", "jiraSite": JIRA_SITE, "jiraTargets": JIRA_TARGETS,
                                     "docDirs": [d for d in (os.path.relpath(p, store.ROOT) for p in FILE_ROOTS) if not d.startswith(".")],  # 글 속 경로 링크 대상
-                                    "version": at.VERSION, "update": UPDATE["latest"], "updateCmd": os.path.join(HERE, "update.sh")})
+                                    "version": at.VERSION, "update": UPDATE["latest"], "updateCmd": os.path.join(HERE, "update.ps1" if config.WIN else "update.sh"),
+                                    "voice": sys.platform == "darwin", "runner": runner.NAME})  # 음성 입력은 맥에서만(whisper Metal)
         if path == "/api/rooms":
             rooms, sess = with_avatars(store.list_rooms()), sessions.room_sessions()  # sess: 그 방의 실제 켜진 세션(5초 캐시)
             for r in rooms:
@@ -1146,9 +1147,9 @@ class H(BaseHTTPRequestHandler):
     def tmux_missing(self):
         """Orca 없이 쓰는데 tmux 가 없으면 쉬운 안내(409)를 보내고 True."""
         try:
-            tmux_agent.tmux_bin()
+            runner.check()
             return False
-        except tmux_agent.TmuxMissing as e:
+        except runner.Missing as e:
             self._json(409, {"code": "tmux_missing", "detail": str(e)})
             return True
 
@@ -1207,7 +1208,10 @@ class H(BaseHTTPRequestHandler):
             if u.scheme != "https" or u.netloc != "claude.ai":
                 return self._json(400, {"code": "bad_url"})
             opener = os.environ.get("AGENTTALK_OPEN_BIN") or ("/usr/bin/open" if sys.platform == "darwin" else "")
-            if not opener or not os.path.exists(opener):  # 맥이 아니면(open 없음) 화면이 새 탭으로 연다
+            if not opener:  # 맥이 아니면 기본 브라우저(webbrowser), 그것도 안 되면 화면이 새 탭으로 연다
+                import webbrowser
+                return self._json(200, {"ok": True}) if webbrowser.open(url) else self._json(501, {"code": "no_opener"})
+            if not os.path.exists(opener):
                 return self._json(501, {"code": "no_opener"})
             try:
                 r = subprocess.run([opener, "-a", "Google Chrome", url], capture_output=True, text=True, timeout=15)
@@ -1244,7 +1248,7 @@ class H(BaseHTTPRequestHandler):
                 return self._json(409, {"code": "already_on"})
             try:
                 h = at.master_rewatch()
-            except tmux_agent.TmuxMissing as e:
+            except runner.Missing as e:
                 return self._json(409, {"code": "tmux_missing", "detail": str(e)})
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 return self._json(502, {"code": "send_failed", "detail": str(e)[:200]})
