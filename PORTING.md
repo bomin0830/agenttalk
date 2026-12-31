@@ -1,0 +1,55 @@
+# Windows 이식 계획 (PORTING.md)
+
+목표: 개발자가 아닌 Windows 사용자가 PowerShell 한 줄(`irm https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.ps1 | iex`)로 설치해 쓰게 한다. 맥 동작은 그대로 둔다.
+
+## 실행 방식(runner) 세 단계
+
+| 단계 | runner | 어디서 | 되는 것 |
+|---|---|---|---|
+| 1 기본 | `stream` | 모든 OS(Windows 기본) | Claude Code 에이전트만. 터미널 화면 없음(대신 활동 기록) |
+| 2 | `tmux` | tmux 가 있는 맥·리눅스(지금과 같음) | 터미널 화면, 다른 에이전트 CLI |
+| 3 선택 | `tmux` (WSL2 안) | Windows + WSL2 Ubuntu | 2단계와 같음. install.ps1 끝에 안내만, 자동 설치 안 함 |
+
+- `config.json` 의 `runner`: `auto`(기본) / `tmux` / `stream`. `auto` = tmux 가 있으면 tmux, 없으면 stream.
+- Orca 를 켜면(`orca.enabled=true`) 지금처럼 Orca 가 에이전트를 맡는다(이 계획과 무관).
+
+## stream runner 설계 (`stream_agent.py`)
+
+- `tmux_agent.py` 와 같은 함수(`start`·`alive`·`screen`·`idle`·`send_text`·`interrupt`·`close`·`session_name`·`attach_cmd`·`claude_bin`·`mark_workspace`)를 둔다. `runner.py` 가 설정에 따라 둘 중 하나를 고른다.
+- 에이전트마다 따로 뜬 Python 프로세스(호스트, `python stream_agent.py host <세션>`)가 `claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio` 하나를 오래 붙잡고 있다. 서버를 껐다 켜도 에이전트는 계속 돈다(tmux 와 같음).
+- 서버·`at.py` 와 호스트는 파일로 주고받는다: `state/agents/<세션>/`
+  - `inbox.jsonl`: 보낼 글·중단·종료 명령(덧붙이기만). 호스트가 0.3초마다 읽는다.
+  - `status.json`: 호스트 pid, claude pid, cwd, 상태(`busy`/`idle`), 마지막 활동 시각.
+  - `activity.log`: 사람이 읽는 활동 기록(도구 호출·답 글·권한 요청). 터미널 화면 대신 화면 「활동」과 `at.py` 안내에 쓴다.
+- 글 보내기: `{"type":"user","message":{"role":"user","content":"…"}}` 를 claude 표준 입력에. 중단: `control_request` `interrupt`. 종료: 표준 입력을 닫고, 안 끝나면 프로세스를 끈다.
+- 권한: claude 가 `control_request`(`can_use_tool`)를 보내면 호스트가 그 방에 [허용]/[거절] 카드를 올리고(perm_hook 의 카드·답 대기 함수를 그대로 씀) 답을 `control_response` 로 돌려준다. 그래서 stream 모드에선 PermissionRequest hook 을 등록하지 않는다. 시간이 지나면 거절로 돌려준다(터미널 창이 없으므로).
+- 처음 프롬프트·nudge·[감시 켜기]도 같은 inbox 로 들어간다. `idle` = 마지막 `result` 뒤로 새 입력이 없음.
+- 잃는 것: 실시간 터미널 화면, 다른 에이전트 CLI(Codex 등). 맥에서 tmux 가 있으면 지금 그대로.
+
+## 맥 전용 부분 → 모든 OS
+
+| 지금 | 바꿈 |
+|---|---|
+| `fcntl.flock` (at.py·store.py·hook_chatlog.py) | `filelock.py`: POSIX 는 fcntl, Windows 는 `msvcrt.locking` |
+| `ps`·`lsof` (sessions.py, at.py 고아 감시) | stream 에이전트는 `status.json` 으로 켜짐 판단. Windows 에서 ps 가 없으면 고아 감시는 끈다(조용히 통과) |
+| 프로세스 끄기(kill·killpg) | `Popen.terminate()`/`kill()`, Windows 는 `taskkill /T /F` |
+| `open -a "Google Chrome"` | 맥은 그대로, 그 밖은 `webbrowser.open` |
+| `start.sh`·`stop.sh`(zsh·nohup·ps) | `ctl.py start|stop|status`(Python). .sh 는 그대로 둠 |
+| 음성 입력(whisper Metal·ffmpeg·/opt/homebrew) | 맥이 아니면 화면 버튼을 숨김(`/api/config` 의 `voice`) |
+| hook 명령 `python3 … >/dev/null 2>&1 \|\| true` | Windows 는 셸 없는 exec 형식(`command`=python 경로, `args`=[스크립트]) |
+| 권한 규칙 경로 `Read(//Users/…)` | Windows 는 `Read(//c/Users/…)` 형식 |
+| 에이전트에게 주는 명령 `python3 at.py …` | Windows 는 설치한 python 의 전체 경로 |
+| 폴더 비교 `+ "/"` | `os.sep` |
+
+## 파일별 변경
+
+- 새 파일: `runner.py`, `stream_agent.py`, `filelock.py`, `ctl.py`, `install.ps1`, `update.ps1`.
+- `at.py`·`server.py`·`perm_hook.py`: `tmux_agent` 대신 `runner` 를 부름. stream 모드면 PermissionRequest hook 을 빼고, 안내 문구(attach 명령)를 활동 기록으로.
+- `config.py`: `runner` 설정, `PY`(에이전트에게 줄 python 명령).
+- `sessions.py`: stream 에이전트를 `status.json` 으로 더함.
+- `release.sh`: `agenttalk.zip` 도 만듦(Windows 설치용). `install.sh`: tmux 설치에 실패해도 stream 으로 계속.
+
+## 사람이 해야 하는 것
+
+- Claude 로그인(처음 한 번 `claude` 실행)과 Claude 구독. 설치 스크립트가 대신할 수 없다.
+- Windows 실제 PC 시험(이 맥에서는 pwsh 문법 검사까지만).
