@@ -24,13 +24,19 @@
   at.py rooms                                     # 방 목록(요약)
   at.py master-rewatch [--dry-run]                # master 터미널에 「감시 다시 켜라」(화면 [감시 켜기]가 씀, 1분 연타 방지)
   at.py master-start                              # Orca 없이: master(총괄 비서)를 tmux 로 띄움
-  at.py doctor                                    # 설치 점검(✅/❌와 해결 방법)
+  at.py doctor                                    # 설치 점검(✅/❌와 해결 방법). 맨 위에 설치 버전
+  at.py --version                                 # 설치 버전(VERSION 파일)
 """
 import argparse, fcntl, json, os, re, shlex, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import config, store, tmux_agent
+
+try:  # 설치 버전(release.sh 로 만든 묶음·update.sh 가 바꿈)
+    VERSION = open(os.path.join(HERE, "VERSION"), encoding="utf-8").read().strip() or "0.0.0"
+except OSError:
+    VERSION = "0.0.0"
 
 WORKSPACES = config.WORKSPACES  # 티켓 에이전트 작업 폴더(<workspaces_dir>/<키>). Orca 없이 쓰면 기본 ~/agenttalk-work
 RULES = config.path("agent_rules_file") or os.path.join(HERE, "rules", "ticket-agent-rules.md")  # 비우면 이 폴더 rules/
@@ -930,6 +936,7 @@ def bypass_setting():
 
 
 def cmd_doctor():
+    print(f"AgentTalk v{VERSION}")
     rows = doctor_checks()
     for ok, name, fix in rows:
         print(f"⚠️  {name}\n   참고: {fix}" if ok == "warn" else f"✅ {name}" if ok else f"❌ {name}\n   해결: {fix}")
@@ -1068,6 +1075,7 @@ def merge(into, sources, title=None):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--version", action="version", version=f"AgentTalk v{VERSION}")
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("post")
     p.add_argument("--room", required=True)

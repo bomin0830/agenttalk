@@ -22,7 +22,15 @@ The server uses only the Python standard library, and room data is stored as jso
 
 ## 🚀 Quick start
 
-**Paste this sentence into Claude Code:**
+**Paste one line into the Mac Terminal:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | bash
+```
+
+It installs Homebrew (if missing; asks for your Mac password), python3 and tmux, downloads the latest Release into `~/agenttalk`, creates `config.json` (only if missing), starts the server and runs the check (doctor). You only type your Mac password and install and log in to Claude Code. To install elsewhere, prefix `AGENTTALK_DIR=~/other-folder`.
+
+**Or paste this sentence into Claude Code:**
 
 ```text
 Clone it with gh repo clone bomin0830/agenttalk ~/agenttalk, then read ~/agenttalk/INSTALL.md and install AgentTalk by following it step by step
@@ -78,6 +86,13 @@ cp config.example.json config.json   # change only what you need (defaults are u
 
 > [!NOTE]
 > Without Orca, use the config from step 3 of [INSTALL.md](INSTALL.md) instead of `config.example.json`. The example file sets `fixed_rooms._master.worktree` to `.`, so used as is, the master folder becomes this install folder.
+
+## Updates and releases
+
+- The version is in the `VERSION` file (e.g. `0.1.0`). See it with `python3 at.py --version` or on the first line of `python3 at.py doctor`.
+- The server checks only the latest GitHub Release, at start and once a day (nothing is sent; offline or no Release is ignored). When a newer version exists, 「업데이트 있음 vX — update.sh 실행」 shows above the room list.
+- Update: `~/agenttalk/update.sh`. It downloads the new Release bundle and replaces only the code, keeping `config.json`, room data in `docs/` and `state/`. Edited `rules/*.md` files are kept and the new copy is saved next to them as `.new`. A running server is restarted.
+- Release (maintainer): bump `VERSION` and commit → merge to main → on main run `./release.sh <version>` → run the printed `gh release create …` command. The bundle is always named `agenttalk.tar.gz` (installs are counted by downloads of this Release asset; the automatic Source code archives are not counted).
 
 ## Without Orca (tmux, default)
 

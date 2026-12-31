@@ -22,7 +22,15 @@ Python 표준 라이브러리만 쓰고, 데이터는 방 폴더의 jsonl 파일
 
 ## 🚀 빠른 시작
 
-**Claude Code에 이 문장을 붙여 넣으세요:**
+**맥 터미널에 한 줄을 붙여 넣으세요:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | bash
+```
+
+Homebrew(없으면, 맥 비밀번호를 물음)·python3·tmux를 깔고, 최신 Release를 `~/agenttalk`에 받아 `config.json`(없을 때만)을 만들고 서버를 켠 뒤 점검(doctor)까지 한다. 사람이 할 것은 맥 비밀번호 입력과 Claude Code 설치·로그인뿐이다. 설치 폴더는 `AGENTTALK_DIR=~/다른폴더`를 앞에 붙여 바꾼다.
+
+**또는 Claude Code에 이 문장을 붙여 넣으세요:**
 
 ```text
 gh repo clone bomin0830/agenttalk ~/agenttalk 로 받은 뒤 ~/agenttalk/INSTALL.md 를 읽고 그 순서대로 AgentTalk를 설치해 줘
@@ -37,6 +45,7 @@ gh repo clone bomin0830/agenttalk ~/agenttalk 로 받은 뒤 ~/agenttalk/INSTALL
 
 - [특징](#-특징)
 - [설치·실행 (직접 할 때)](#설치실행-직접-할-때)
+- [업데이트·릴리스](#업데이트릴리스)
 - [Orca 없이 쓰기 (tmux, 기본)](#orca-없이-쓰기-tmux-기본)
 - [폰 등 다른 기기에서 접속](#폰-등-다른-기기에서-접속)
 - [에이전트 쪽 명령](#에이전트-쪽-명령)
@@ -78,6 +87,13 @@ cp config.example.json config.json   # 필요한 값만 고친다(설정 파일�
 
 > [!NOTE]
 > Orca 없이 쓸 때는 `config.example.json` 대신 [INSTALL.md](INSTALL.md) 3단계의 설정을 쓴다. 예시 파일은 `fixed_rooms._master.worktree`가 `.`이라 그대로 쓰면 master 폴더가 이 설치 폴더가 된다.
+
+## 업데이트·릴리스
+
+- 버전은 `VERSION` 파일(예 `0.1.0`)에 있다. `python3 at.py --version`, `python3 at.py doctor` 맨 윗줄에서 볼 수 있다.
+- 서버는 켜질 때와 하루에 한 번 GitHub 최신 Release만 확인한다(보내는 정보 없음, 오프라인·Release 없음이면 조용히 넘어감). 새 버전이 있으면 방 목록 위에 「업데이트 있음 vX — update.sh 실행」이 뜬다.
+- 업데이트: `~/agenttalk/update.sh`. 새 Release 묶음을 받아 코드만 바꾸고 `config.json`·`docs/` 방 데이터·`state/`는 그대로 둔다. 고친 `rules/*.md`는 남기고 새 판을 `.new`로 옆에 둔다. 서버가 켜져 있었으면 다시 켠다.
+- 릴리스(관리자): `VERSION`을 올려 커밋 → main 머지 → main에서 `./release.sh <버전>` → 출력된 `gh release create …` 명령 실행. 묶음 이름은 항상 `agenttalk.tar.gz`다(설치 수는 Release에 올린 이 파일의 내려받기 수로 본다. 자동 Source code 묶음은 세지 않는다).
 
 ## Orca 없이 쓰기 (tmux, 기본)
 

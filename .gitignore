@@ -16,3 +16,5 @@ __pycache__/
 /CLAUDE.md
 /.claude/settings.local.json
 models/
+# release.sh 가 만드는 묶음
+dist/

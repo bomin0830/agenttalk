@@ -8,6 +8,17 @@
 - 한 단계가 실패하면 다음 단계로 넘어가지 말고, 원인과 해결 방법을 쉬운 말로 알린 뒤 고친다.
 - 맥(macOS) 기준이다. 아래에서 `<설치 폴더>`는 `~/agenttalk`다.
 
+## 0. 한 줄 설치(먼저 시도)
+
+`curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | bash` 를 실행한다. 이 스크립트가 아래 1~3·5·7단계(Homebrew·python3·tmux 설치, 최신 Release 받기, config.json 만들기, 서버 켜기, doctor)를 한 번에 한다. gh 로그인은 필요 없다.
+- Homebrew가 없으면 맥 비밀번호를 묻는다. 사용자에게 터미널에 직접 입력해 달라고 부탁한다.
+- 끝나면 6단계(master-start)와 7단계(doctor)만 이어서 한다. Claude Code가 없거나 로그인이 안 돼 있으면 사용자에게 설치·로그인을 부탁한다.
+- 스크립트가 실패하거나 아직 Release가 없으면(받기 실패) 아래 1단계부터 직접 한다.
+
+## 업데이트
+
+`~/agenttalk/update.sh` 를 실행한다. 최신 Release가 지금 버전(`VERSION`)보다 새로울 때만 코드를 바꾸고, `config.json`·방 데이터(`docs/`)·`state/`는 그대로 둔다. git으로 받은 설치(1단계)는 `cd ~/agenttalk && git pull`로 바꾼다.
+
 ## 1. 레포 받기
 
 1. Homebrew(맥에 프로그램을 까는 도구)부터 확인한다: `brew --version`. 없으면 사용자에게 https://brew.sh 의 설치 명령을 터미널에 붙여 넣고 맥 비밀번호를 입력해 달라고 부탁한다(비밀번호는 사용자가 직접 입력). 설치가 끝나면 화면 끝의 「Next steps」 안내(PATH 추가 명령 두 줄)도 실행한 뒤 `brew --version`이 되는지 다시 본다.

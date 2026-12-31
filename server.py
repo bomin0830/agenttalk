@@ -2,7 +2,7 @@
 """AgentTalk 로컬 서버 (LLM 없음. 0.0.0.0 바인드지만 loopback·Tailscale 만 허용, Tailscale·터널은 토큰 필요). 원본은 docs/rooms/<키>/messages.jsonl.
 설정: config.json(README.md 참고). 환경변수: AGENTTALK_PORT(config port 보다 우선), AGENTTALK_ROOMS(시험용 방 폴더), AGENTTALK_CONFIG(설정 파일 경로), AGENTTALK_TODO_DIR(시험용 TODO 폴더)
 """
-import base64, glob, hmac, ipaddress, json, mimetypes, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.parse
+import base64, glob, hmac, ipaddress, json, mimetypes, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -58,6 +58,25 @@ TODO_DIR = os.environ.get("AGENTTALK_TODO_DIR") or config.path("todo_dir", "docs
 FILE_ROOTS.append(os.path.realpath(TODO_DIR))  # 다른 폴더로 바꿔도 화면에서 열리게
 OPEN_URL_RE = re.compile(r"^https://claude\.ai/[A-Za-z0-9._~/?#=&%+:@!$'()*,;-]*$")  # /api/open-url 허용 주소(공백·제어문자 없음)
 MAX_BODY = 200 * 1024 * 1024
+# 업데이트 확인: 서버가 켜질 때와 하루에 한 번 GitHub 최신 Release 만 본다(보내는 정보 없음). 오프라인·Release 없음(404)이면 조용히 넘어감
+UPDATE_API = os.environ.get("AGENTTALK_UPDATE_API", "https://api.github.com/repos/bomin0830/agenttalk/releases/latest")
+UPDATE = {"latest": None}  # 지금 버전보다 새 버전이 있으면 "0.2.0" 같은 값
+
+
+def _semver(v):
+    return tuple(int(x) for x in re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", v.strip()).groups())
+
+
+def update_loop():
+    while True:
+        try:
+            req = urllib.request.Request(UPDATE_API, headers={"Accept": "application/vnd.github+json", "User-Agent": "agenttalk"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                tag = json.load(r).get("tag_name") or ""
+            UPDATE["latest"] = tag.lstrip("v") if _semver(tag) > _semver(at.VERSION) else None
+        except Exception:
+            pass
+        time.sleep(86400)
 MAX_IMG, MAX_IMGS = 10 * 1024 * 1024, 6
 MAX_FILE, MAX_FILES = 20 * 1024 * 1024, 6
 # 첨부 파일: 글·pdf 만 브라우저에서 바로 열고(글은 text/plain), 나머지는 내려받기(같은 출처 html·js 실행 방지)
@@ -990,7 +1009,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/config":  # 화면이 쓰는 설정(비밀값 없음)
             return self._json(200, {"root": store.ROOT, "roomsRel": os.path.relpath(store.ROOMS, store.ROOT) + "/",
                                     "master": store.MASTER, "mode": "orca" if config.ORCA_ON else "tmux", "jiraSite": JIRA_SITE, "jiraTargets": JIRA_TARGETS,
-                                    "docDirs": [d for d in (os.path.relpath(p, store.ROOT) for p in FILE_ROOTS) if not d.startswith(".")]})  # 글 속 경로 링크 대상
+                                    "docDirs": [d for d in (os.path.relpath(p, store.ROOT) for p in FILE_ROOTS) if not d.startswith(".")],  # 글 속 경로 링크 대상
+                                    "version": at.VERSION, "update": UPDATE["latest"], "updateCmd": os.path.join(HERE, "update.sh")})
         if path == "/api/rooms":
             rooms, sess = with_avatars(store.list_rooms()), sessions.room_sessions()  # sess: 그 방의 실제 켜진 세션(5초 캐시)
             for r in rooms:
@@ -1456,7 +1476,8 @@ if __name__ == "__main__":
         print(f"Web Push 끔: state/vapid.json 읽기 실패({type(e).__name__})", flush=True)
     if config.ORCA_ON and config.JIRA.get("auto_rooms") and os.environ.get("AGENTTALK_JIRA", "1") == "1":
         threading.Thread(target=jira_loop, daemon=True).start()
-    print(f"AgentTalk: http://localhost:{PORT}  방: {store.ROOMS}", flush=True)
+    threading.Thread(target=update_loop, daemon=True).start()
+    print(f"AgentTalk v{at.VERSION}: http://localhost:{PORT}  방: {store.ROOMS}", flush=True)
     import socket, ssl
 
     class H6(ThreadingHTTPServer):
