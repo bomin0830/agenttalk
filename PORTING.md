@@ -6,11 +6,12 @@
 
 | 단계 | runner | 어디서 | 되는 것 |
 |---|---|---|---|
-| 1 기본 | `stream` | 모든 OS(Windows 기본) | Claude Code 에이전트만. 터미널 화면 없음(대신 활동 기록) |
-| 2 | `tmux` | tmux 가 있는 맥·리눅스(지금과 같음) | 터미널 화면, 다른 에이전트 CLI |
+| 1 기본 | `stream` | claude 가 있으면 맥·Windows 모두 | Claude Code 에이전트만. 터미널 화면 없음(대신 활동 기록) |
+| 2 | `tmux` | claude 가 없거나 직접 고른 맥·리눅스 | 터미널 화면. 다른 에이전트 CLI 는 아직 지원 안 함(tmux_agent 가 claude 만 띄움) |
 | 3 선택 | `tmux` (WSL2 안) | Windows + WSL2 Ubuntu | 2단계와 같음. install.ps1 끝에 안내만, 자동 설치 안 함 |
 
-- `config.json` 의 `runner`: `auto`(기본) / `tmux` / `stream`. `auto` = tmux 가 있으면 tmux, 없으면 stream.
+- `config.json` 의 `runner`: `auto`(기본) / `tmux` / `stream`. `auto` = ① claude 가 있으면 stream ② 없고 tmux 가 있으면 tmux ③ 둘 다 없으면 「Claude Code 설치 또는 WSL2」 안내.
+- install.sh 는 claude 가 없거나 `AGENTTALK_RUNNER=tmux` 일 때만 tmux 를 설치한다. install.ps1 은 claude 가 없으면 설치할지 묻고, 아니면 WSL2 를 안내한다.
 - Orca 를 켜면(`orca.enabled=true`) 지금처럼 Orca 가 에이전트를 맡는다(이 계획과 무관).
 
 ## stream runner 설계 (`stream_agent.py`)
