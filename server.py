@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store, at, runner, welcome, webpush, sessions
+import config, store, at, runner, tmux_agent, welcome, webpush, sessions
 
 PORT = int(os.environ.get("AGENTTALK_PORT") or config.get("port", 4900))
 TLS_PORT = int(os.environ.get("AGENTTALK_TLS_PORT", str(PORT + 1)))  # https(브라우저 알림용). 같은 핸들러·같은 _gate
@@ -394,6 +394,83 @@ def nudge_watch(key, mid, limit=600, step=5):
             return
         except Exception:
             return
+
+
+# ---- Codex(tmux) 에이전트 다리 -------------------------------------------------------
+# codex 에는 claude 의 백그라운드 watch·권한 hook 이 없다. 그래서 서버가 CODEX_POLL 초마다
+# ① 입력창에서 쉬고 있으면 at.py watch --once 로 새 글을 받아 입력창에 「[AgentTalk 새 글] …」로 넣고
+# ② 승인 창(「Would you like to run the following command?」)이 뜨면 그 방에 [허용]/[거절] 카드를 올려 답을 키(y / Esc)로 보낸다.
+CODEX_POLL = 3
+_cx_cards = {}  # 세션 → (방, 카드 id)
+_cx_denied = set()  # 거절한 세션(다음에 쉴 때 거절됐다고 알림)
+CX_CMD_RE = re.compile(r"^\s*\$\s+(.+)$", re.M)
+CX_REASON_RE = re.compile(r"Reason:\s*(.+)")
+CX_ASK_RE = re.compile(r"(Would you like to [^\n?]*\?)")
+
+
+def codex_targets():
+    """(방, tmux 세션, watch --once 인자): codex 로 띄운 방 에이전트들 + master."""
+    out = []
+    for r in store.list_rooms():
+        k = r["key"]
+        a = ((store.room_info(k) or {}).get("agent") or {}) if not k.startswith("_") else {}
+        if a.get("state") == "running" and a.get("cli") == "codex":
+            out.append((k, a.get("tmux") or runner.session_name(k), ["watch", "--room", k, "--name", "agent", "--once"]))
+    if runner.CODEX:  # master 도 codex 로 띄우는 설치
+        out.append(("_master", runner.session_name("_master"), ["watch", "--all", "--name", store.MASTER, "--once"]))
+    return out
+
+
+def codex_step(key, sess, watch_args):
+    import perm_hook
+    if not runner.alive(sess):
+        return
+    s = runner.screen(sess)
+    pend = _cx_cards.get(sess)
+    if tmux_agent.codex_dialog(s):
+        if not pend:
+            cmd, why, ask = CX_CMD_RE.findall(s), CX_REASON_RE.search(s), CX_ASK_RE.search(s)
+            inp = {"command": cmd[-1].strip() if cmd else (ask.group(1) if ask else "승인 요청"),
+                   "description": why.group(1).strip() if why else (ask.group(1) if ask else "")}
+            _cx_cards[sess] = (key, perm_hook.post_card(key, "Bash", inp)["id"])
+            return
+        room, cid = pend
+        ans = next((a for a in (perm_hook.answer_of(m, cid) for m in store.messages(room)) if a), None)
+        if ans:
+            tmux_agent._on(sess, "send-keys", "-t", tmux_agent._pane(sess), "y" if ans == "ALLOW" else "Escape")
+            _cx_cards.pop(sess, None)
+            if ans == "DENY":
+                _cx_denied.add(sess)
+        return
+    if pend:  # 승인 창이 닫힘(터미널에서 먼저 답함·중단): 카드만 닫는다
+        room, cid = _cx_cards.pop(sess)
+        ms = store.messages(room)
+        d = next((m for m in ms if m["id"] == cid), None)
+        if not any(m.get("ref") == cid and store.resolves(m, d) for m in ms):
+            store.post(room, {"from": "system", "role": "system", "type": "RESOLVE", "ref": cid, "result": "CLOSED", "note": "터미널에서 먼저 답함"})
+    if not tmux_agent.codex_idle(s):
+        return
+    if sess in _cx_denied:
+        _cx_denied.discard(sess)
+        runner.send_text(sess, "[AgentTalk] 사용자가 방에서 그 명령을 거절했습니다. 다른 방법을 찾거나 at.py post 로 방에 물어보세요.")
+        return
+    out = subprocess.run([sys.executable, os.path.join(HERE, "at.py"), *watch_args], capture_output=True, text=True, timeout=30).stdout.strip()
+    if out:
+        runner.send_text(sess, "[AgentTalk 새 글] " + out + " — 규칙대로 처리하고 답은 at.py post 로 올릴 것.")
+
+
+def codex_loop():
+    while True:
+        time.sleep(CODEX_POLL)
+        try:
+            targets = codex_targets()
+        except OSError:
+            continue
+        for key, sess, args in targets:
+            try:
+                codex_step(key, sess, args)
+            except Exception as e:
+                print(f"codex 다리 오류({key}): {type(e).__name__} {e}", flush=True)
 
 
 def session_alive(key, info):
@@ -1334,7 +1411,7 @@ class H(BaseHTTPRequestHandler):
             except OSError:
                 pass
             bridge_user(key, saved, by)
-            if not config.ORCA_ON:
+            if not config.ORCA_ON and ((store.room_info(key) or {}).get("agent") or {}).get("cli", runner.CLI) != "codex":  # codex 는 codex_loop 가 넣어 준다
                 threading.Thread(target=nudge_watch, args=(key, saved["id"]), daemon=True).start()
             info = store.room_info(key) or {}
             if not key.startswith("_") and (info.get("agent") or {}).get("state") in ("none", None) and info.get("source") == "jira":
@@ -1481,6 +1558,8 @@ if __name__ == "__main__":
     if config.ORCA_ON and config.JIRA.get("auto_rooms") and os.environ.get("AGENTTALK_JIRA", "1") == "1":
         threading.Thread(target=jira_loop, daemon=True).start()
     threading.Thread(target=update_loop, daemon=True).start()
+    if not config.ORCA_ON and runner.NAME == "tmux" and (runner.CODEX or tmux_agent.codex_bin()):  # codex 방(설정값 또는 at.py launch --cli codex)
+        threading.Thread(target=codex_loop, daemon=True).start()
     print(f"AgentTalk v{at.VERSION}: http://localhost:{PORT}  방: {store.ROOMS}", flush=True)
     import socket, ssl
 

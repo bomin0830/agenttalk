@@ -72,3 +72,5 @@ def rule_path(p):
         drive, rest = os.path.splitdrive(r)
         return "//" + drive.rstrip(":").lower() + rest.replace("\\", "/")
     return "/" + r
+# 에이전트로 띄울 CLI: auto(claude 가 있으면 claude, 없고 codex 가 있으면 codex) / claude / codex. codex 는 tmux runner 로만 뜬다
+AGENT_CLI = str(get("agent_cli", "auto")).lower()

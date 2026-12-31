@@ -88,7 +88,8 @@ $ClaudeBin = Join-Path $env:USERPROFILE '.local\bin'
 $NoClaude = $false
 if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $ClaudeBin 'claude.exe'))) {
   Say 'Claude Code 가 없습니다'
-  Write-Host 'AgentTalk 는 Windows 에서 Claude Code 에이전트를 씁니다(창 없이). 다른 에이전트 CLI(Codex 등)는 Windows 에서 바로 쓸 수 없고 WSL2 가 필요합니다(맨 끝 안내).'
+  Write-Host 'AgentTalk 는 Windows 에서 Claude Code 에이전트를 씁니다(창 없이). Codex 는 터미널 화면(tmux) 방식에서만 뜨므로 Windows 에서는 WSL2 가 필요합니다(맨 끝 안내).'
+  if (Get-Command codex -ErrorAction SilentlyContinue) { Write-Host '참고: Codex 가 깔려 있지만 Windows 에서 바로 쓸 수는 없습니다. Codex 를 쓰려면 Claude Code 설치를 건너뛰고 맨 끝 WSL2 안내를 따르세요.' }
   $ans = if ($Dry -or $env:AGENTTALK_YES -eq '1') { 'y' } else { Read-Host 'Claude Code 를 지금 설치할까요? [Y/n]' }
   if ($ans -match '^(|y|yes|예|네)$') {
     Do-Step 'irm https://claude.ai/install.ps1 | iex (새 PowerShell 에서)' {
@@ -170,9 +171,11 @@ Write-Host @"
   음성 입력은 Windows 에서 쓸 수 없습니다(맥 전용).
 
 $(if ($NoClaude) { "※ Claude Code 를 설치하지 않아 지금은 에이전트를 띄울 수 없습니다. Claude Code 를 설치하거나, 다른 에이전트 CLI 를 쓰려면 아래 WSL2 를 따르세요.`n" })
-선택: 전체 기능(다른 에이전트 CLI·터미널 화면)이 필요하면 WSL2
+선택: 전체 기능(다른 에이전트 CLI·터미널 화면)이 필요하면 WSL2 — 지금 되는 다른 CLI 는 Codex 입니다
   1) 관리자 PowerShell 에서: wsl --install   (다시 시작 후 Ubuntu 사용자 이름·비밀번호를 정함)
-  2) Ubuntu 창에서: sudo apt-get update && sudo apt-get install -y tmux python3 curl
-  3) Ubuntu 창에서: curl -fsSL https://raw.githubusercontent.com/$Repo/main/install.sh | AGENTTALK_RUNNER=tmux bash
+  2) Ubuntu 창에서: sudo apt-get update && sudo apt-get install -y tmux python3 curl nodejs npm
+  3) Ubuntu 창에서 Codex 설치·로그인: sudo npm install -g @openai/codex && codex login
+  4) Ubuntu 창에서: curl -fsSL https://raw.githubusercontent.com/$Repo/main/install.sh | AGENTTALK_RUNNER=tmux bash
+     (Ubuntu 에 Claude Code 가 없으면 Codex 로 뜹니다. 둘 다 있으면 config.json 에 "agent_cli": "codex")
   (WSL2 는 자동으로 설치하지 않습니다. 위 Windows 설치와 따로 돌아가므로 하나만 쓰세요.)
 "@

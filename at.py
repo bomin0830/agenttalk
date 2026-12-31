@@ -31,7 +31,7 @@ import argparse, json, os, re, shlex, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, filelock, runner, store
+import config, filelock, runner, store, tmux_agent
 
 try:  # 설치 버전(release.sh 로 만든 묶음·update.sh 가 바꿈)
     VERSION = open(os.path.join(HERE, "VERSION"), encoding="utf-8").read().strip() or "0.0.0"
@@ -558,17 +558,31 @@ def ensure_notes(key):
     return p
 
 
-def write_claude_local(key, wt):
-    """CLAUDE.local.md: 규칙 본문 없이 원본 경로 + 방 고유 정보만."""
+CODEX_NOTE = """
+# Codex 로 실행 중(AgentTalk)
+- 규칙의 「watch 켜기·다시 켜기」는 하지 않는다. at.py watch 를 실행하지 말 것. 새 글은 AgentTalk 가 입력창에 「[AgentTalk 새 글] …」로 넣어 준다.
+- 받은 글은 규칙대로 처리하고, 답은 at.py post 로 그 방에 올린다(답 없이 턴을 끝내지 않는다). 규칙에서 Read 도구라고 한 것은 파일 읽기로 하면 된다.
+- 샌드박스: 작업 폴더와 AgentTalk 방 폴더에는 바로 쓸 수 있다. 그 밖에 쓰거나 네트워크가 필요하면 승인을 요청한다(방에 [허용]/[거절] 카드가 뜬다).
+"""
+
+
+def write_claude_local(key, wt, cli=None):
+    """CLAUDE.local.md: 규칙 본문 없이 원본 경로 + 방 고유 정보만. Codex 로 띄우면 같은 내용 + Codex 안내를 AGENTS.md 에."""
     info = store.room_info(key) or {}
-    with open(os.path.join(wt, "CLAUDE.local.md"), "w", encoding="utf-8") as f:
+    codex = (cli or runner.CLI) == "codex"
+    name = "AGENTS.md" if codex else "CLAUDE.local.md"
+    with open(os.path.join(wt, name), "w", encoding="utf-8") as f:
         f.write(CLAUDE_LOCAL.format(master=store.MASTER, rules=RULES, master_md=MASTER_MD, notes=ensure_notes(key), key=key, title=info.get("title", key),
                                     room=store.room_dir(key), repos=", ".join(info.get("repos") or []) or "-", at=AT_PY,
                                     free="" if config.ORCA_ON else FREE_LINE.format(at=AT_PY,
-                                                                                       plan=f", 이 방 task-plan.md({store.room_dir(key)}/task-plan.md) 고치기")))
+                                                                                       plan=f", 이 방 task-plan.md({store.room_dir(key)}/task-plan.md) 고치기"))
+                + (CODEX_NOTE if codex else ""))
 
 
-def launch_prompt(key):
+def launch_prompt(key, cli=None):
+    if (cli or runner.CLI) == "codex":
+        return (f"AgentTalk 방 {key} 착수. AGENTS.md 에 적힌 규칙 원본 두 파일과 방 메모(notes.md)를 먼저 읽고(at.py watch 는 켜지 말 것 — 새 글은 입력창으로 들어옴), "
+                f"{store.room_dir(key)}/task-plan.md의 목표를 채우고 착수 보고(REPORT, progress)를 at.py post로 올릴 것.")
     return (f"AgentTalk 방 {key} 착수. CLAUDE.local.md에 적힌 규칙 원본 두 파일과 방 메모(notes.md)를 Read 도구로 먼저 읽고, 그 규칙대로 watch(--until-event)를 Bash 백그라운드로 켠 뒤, "
             f"{store.room_dir(key)}/task-plan.md의 목표를 채우고 착수 보고(REPORT, progress)를 at.py post로 올릴 것.")
 
@@ -633,23 +647,25 @@ def write_tmux_settings(wt, room=None):
     return p
 
 
-def launch_tmux(key):
+def launch_tmux(key, cli=None):
     """Orca 없이(orca.enabled=false): <workspaces_dir>/<키> 폴더에 규칙·hook 을 두고 claude 를 tmux 세션으로 띄운다."""
     if key.startswith("_") or not os.path.isdir(store.room_dir(key)):  # 키부터 검증(room_dir 는 형식이 틀리면 ValueError)
         raise ValueError(f"띄울 수 없는 방: {key}")
     runner.check()  # 없으면 「tmux가 필요합니다: brew install tmux」
     wt = os.path.join(WORKSPACES, key)
     runner.mark_workspace(wt)
-    write_claude_local(key, wt)
-    write_tmux_settings(wt, store.room_dir(key))
+    cli = cli or runner.CLI
+    write_claude_local(key, wt, cli)
+    if cli != "codex":  # .claude/settings.local.json(hook·허용 목록)은 Claude Code 용
+        write_tmux_settings(wt, store.room_dir(key))
     sess = runner.session_name(key)
-    store.update_room(key, agent={"worktree": wt, "state": "running", "tmux": sess, "launchingAt": time.time()})
+    store.update_room(key, agent={"worktree": wt, "state": "running", "tmux": sess, "launchingAt": time.time(), "cli": cli})
     req = pending_request(key)
     if req:
         store.post("_master", {"from": store.MASTER, "role": "system", "type": "RESOLVE", "ref": req["id"], "result": "APPROVED", "choice": "A",
                                "note": f"{store.MASTER}가 at.py launch 로 띄움"})
     try:
-        runner.start(sess, wt, launch_prompt(key))
+        runner.start(sess, wt, launch_prompt(key, cli), cli)
     except Exception:
         if not runner.alive(sess):  # 다른 쪽이 먼저 띄운 세션이 살아 있으면 상태를 지우지 않는다
             store.update_room(key, agent={"state": "none", "launchingAt": 0})
@@ -657,11 +673,11 @@ def launch_tmux(key):
     return sess
 
 
-def launch(key):
+def launch(key, cli=None):
     """master 전용(at.py launch). 화면·서버는 request_agent 로 요청만 올린다(Orca 없이 쓰면 화면 [에이전트 만들기]가 바로 부른다)."""
     key = store.resolve(key)
     if not config.ORCA_ON:
-        return launch_tmux(key)
+        return launch_tmux(key, cli)
     info = store.room_info(key)
     if not WORKSPACES:
         raise RuntimeError("config.json workspaces_dir 필요")
@@ -776,11 +792,16 @@ def resume_text(key, ref):
 
 def interrupt_tmux(key, ref, stamp):
     """tmux 세션에 C-c 한 번, 3초 뒤 재개 안내 글. 세션이 없으면 None."""
-    sess = ((store.room_info(key) or {}).get("agent") or {}).get("tmux") or runner.session_name(key)
-    if not runner.interrupt(sess):
+    agent = (store.room_info(key) or {}).get("agent") or {}
+    sess, cli = agent.get("tmux") or runner.session_name(key), agent.get("cli")
+    if not runner.interrupt(sess, cli):
         return None
     open(stamp, "w").write(str(time.time()))
     time.sleep(3)
+    if (cli or runner.CLI) == "codex":  # codex 는 watch 를 쓰지 않으므로 보고만
+        runner.send_text(sess, f"[AgentTalk 중단] {store.MASTER}: 사용자가 {ref or '진행 중인'} 답변을 중단함. 그 글 작업은 멈추고 방에 멈춘 지점 한 줄 보고"
+                               f"(at.py post --room {key} --reply {ref or '<글 id>'}).")
+        return sess
     runner.send_text(sess, "[AgentTalk 중단] " + resume_text(key, ref))
     return sess
 
@@ -835,10 +856,14 @@ MASTER_CLAUDE = """<!-- AgentTalk(at.py master-start)이 넣은 줄. master 규�
 """
 
 
+MASTER_PROMPT_CODEX = (f"[AgentTalk master 시작] AGENTS.md 에 적힌 master 규칙 파일을 먼저 읽을 것(다른 파일·폴더는 찾아보지 말 것). "
+                       f"at.py watch 는 켜지 말 것 — 새 글은 입력창으로 들어온다. 읽은 뒤 따로 보고하지 않아도 된다.")
+
+
 def ensure_master_claude(wt):
-    """master 폴더 CLAUDE.md 에 AgentTalk 부분(master 규칙 경로·at.py 경로·자주 쓰는 명령)을 넣는다.
+    """master 폴더 CLAUDE.md(Codex 면 AGENTS.md)에 AgentTalk 부분(master 규칙 경로·at.py 경로·자주 쓰는 명령)을 넣는다.
     사용자가 쓴 다른 내용은 두고, 예전에 넣은 AgentTalk 부분만 새것으로 바꾼다."""
-    p = os.path.join(wt, "CLAUDE.md")
+    p = os.path.join(wt, "AGENTS.md" if runner.CODEX else "CLAUDE.md")
     old = open(p, encoding="utf-8").read() if os.path.exists(p) else ""
     i = old.find(MASTER_MARK)
     if i >= 0:  # 예전 부분 빼기
@@ -850,6 +875,8 @@ def ensure_master_claude(wt):
             old = old[:i] + (old[i + m.end():].lstrip("\n") if m else "")
     at_py = AT_PY
     new = MASTER_CLAUDE.format(master_md=MASTER_MD, at=at_py, master=store.MASTER, free=FREE_LINE.format(at=at_py, plan=""))
+    if runner.CODEX:
+        new = new.replace(MASTER_END, CODEX_NOTE.strip() + "\n" + MASTER_END)
     with open(p, "w", encoding="utf-8") as f:
         f.write(old + ("\n" if old and not old.endswith("\n") else "") + new)
     return p
@@ -862,10 +889,11 @@ def master_start():
     wt = store.FIXED_WT.get("_master") or store.ROOT
     runner.mark_workspace(wt)
     ensure_master_claude(wt)
-    write_tmux_settings(wt)
+    if not runner.CODEX:
+        write_tmux_settings(wt)
     store.ensure_room("_master", store.FIXED["_master"])
     sess = runner.session_name("_master")
-    return sess, runner.start(sess, wt, MASTER_PROMPT)
+    return sess, runner.start(sess, wt, MASTER_PROMPT_CODEX if runner.CODEX else MASTER_PROMPT)
 
 
 def master_rewatch_tmux(dry, stamp):
@@ -875,6 +903,10 @@ def master_rewatch_tmux(dry, stamp):
         return sess if runner.alive(sess) else None
     runner.check()
     open(stamp, "w").write(str(time.time()))
+    if runner.CODEX:  # codex 는 watch 가 없다(서버가 새 글을 입력창에 넣음): 꺼져 있으면 띄우기만
+        if not runner.alive(sess):
+            master_start()
+        return sess
     if not runner.send_text(sess, REWATCH_TMUX):
         master_start()
     return sess
@@ -900,7 +932,10 @@ def doctor_checks(port=None):
         except runner.Missing:
             ok = False
         out.append((ok, "tmux(에이전트가 일하는 창)", "터미널에서 brew install tmux"))
-    out.append((bool(runner.claude_bin()), "Claude Code(claude)", "https://claude.com/claude-code 에서 설치해 주세요."))
+    if runner.CODEX:
+        out.append((bool(tmux_agent.codex_bin()), "Codex CLI(codex, agent_cli=codex)", "Codex 를 설치하고 codex login 해 주세요: https://developers.openai.com/codex"))
+    else:
+        out.append((bool(runner.claude_bin()), "Claude Code(claude)", "https://claude.com/claude-code 에서 설치해 주세요."))
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/config", timeout=3) as r:
             ok = r.status == 200
@@ -1124,6 +1159,7 @@ def main():
     x = sp.add_parser("launch")
     x.add_argument("room_pos", nargs="?")
     x.add_argument("--room")
+    x.add_argument("--cli", choices=("claude", "codex"), help="이 방 에이전트만 다른 CLI 로(codex 는 runner tmux 일 때만)")
     x = sp.add_parser("leave")
     x.add_argument("--room", required=True)
     x = sp.add_parser("request-agent")
@@ -1183,9 +1219,9 @@ def main():
         if not (a.room or a.room_pos):
             sys.exit("방 키 필요")
         try:
-            launch(a.room or a.room_pos)
-        except runner.Missing:
-            sys.exit(runner.MISSING_CLI)
+            launch(a.room or a.room_pos, a.cli)
+        except runner.Missing as e:
+            sys.exit(str(e) if a.cli == "codex" else runner.MISSING_CLI)
     elif a.cmd == "master-start":
         if config.ORCA_ON:
             sys.exit("Orca 를 쓰는 설정(orca.enabled=true)에서는 master 를 Orca 터미널에서 직접 엽니다(README 「master 운영」).")

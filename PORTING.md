@@ -62,3 +62,13 @@
 - tmux(맥): 설정 파일(.claude/settings.local.json)이 develop 과 같음, master 띄우기·답 받기 됨. install.sh 는 맥에서 끝까지 됨.
 - Windows 실제 PC: 확인 못 함(install.ps1·update.ps1·PowerShell hook·msvcrt 잠금·ctypes 프로세스 확인).
 - 따로 발견(이 작업 전부터): 새 claude 의 폴더 신뢰 화면에 「Accessing workspace:」 줄이 없어 tmux runner 가 신뢰 화면을 자동으로 넘기지 못함(tmux_agent.trust_key). stream 은 이 화면이 없음.
+
+## Codex (tmux runner, `agent_cli`)
+
+- `config.json` `agent_cli`: `auto`(claude 가 있으면 claude, 없고 codex 가 있으면 codex) / `claude` / `codex`. 방마다 `at.py launch --room <키> --cli codex|claude`. codex 는 tmux runner 에서만(auto 면 codex 일 때 tmux 로 감).
+- 실행: `codex --sandbox workspace-write --ask-for-approval on-request --no-daemon --add-dir <방 폴더> --add-dir <보고 폴더> --add-dir <state> "<첫 프롬프트>"`. 작업 폴더·방 폴더 쓰기는 바로, 그 밖·네트워크는 codex 가 승인을 물음(claude 기본 권한 모드와 맞춤). `--no-daemon`: 사용자의 다른 codex 공유 서버와 설정이 달라 뜨는 창을 피함.
+- 규칙: CLAUDE.local.md 대신 같은 내용 + Codex 안내를 `AGENTS.md` 에(master 는 master 폴더 AGENTS.md). 「watch 켜지 말 것」.
+- 새 글: codex 에는 백그라운드 watch 알림이 없어 서버(`codex_loop`, 3초)가 입력창이 쉬고 있을 때 `at.py watch --once` 결과를 「[AgentTalk 새 글] …」로 입력창에 넣는다.
+- 승인: 서버가 codex 승인 창(「Would you like to run…」)을 보면 방에 [허용]/[거절] 카드를 올리고 답을 키로 보냄(허용 y, 거절 Esc 뒤 「거절됐다」 안내). 터미널에서 먼저 답하면 카드를 닫음.
+- 폴더 신뢰 창(「Trust this folder?」)은 AgentTalk 가 만든 작업 폴더일 때만 「Trust and continue」로 넘김(~/.codex/config.toml 에 저장됨).
+- 맥 시험(codex-cli 0.157.1, 포트 4977): codex master 답, codex 방 착수 보고, 승인 카드 허용→실행·거절→실행 안 함, codex 방 ↔ claude 방(tmux) 주고받기(PONG), 중단(Esc), 방 나가기: 모두 됨. Windows(WSL2) 는 확인 못 함.
