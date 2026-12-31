@@ -64,8 +64,11 @@ def spawn_detached(args, cwd=None, log=None, env=None):
     """부른 프로세스·창이 끝나도 계속 도는 프로세스로 띄운다. 출력은 log 파일(없으면 버림)."""
     out = open(log, "ab") if log else subprocess.DEVNULL
     try:
-        return subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                close_fds=True, **popen_kw())
+        p = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                             close_fds=True, **popen_kw())
+        import threading
+        threading.Thread(target=p.wait, daemon=True).start()  # 오래 도는 서버가 띄웠으면 끝난 뒤 거둔다(좀비 방지)
+        return p
     finally:
         if log:
             out.close()

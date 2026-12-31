@@ -111,6 +111,8 @@ def child_env(cl=None):
     py = os.path.dirname(sys.executable)
     env["PATH"] = os.pathsep.join([py] + [p for p in path.split(os.pathsep) if p and p != py])
     env["PYTHONIOENCODING"] = "utf-8"
+    if os.environ.get("AGENTTALK_CLAUDE_ARGS"):  # 시험용 claude 추가 인자(호스트가 읽음)
+        env["AGENTTALK_CLAUDE_ARGS"] = os.environ["AGENTTALK_CLAUDE_ARGS"]
     return env
 
 
