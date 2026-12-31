@@ -1566,9 +1566,9 @@ if (!isMob() && innerWidth < 1100) state.md.open = mdDefault = false; // 태블�
 initResizers(); syncPanels(); renderChat(false); renderDocs(); renderNotifBtn(); pushSub();
 { const k = (location.hash.match(/^#room=(.+)$/) || [])[1]; if (k) { history.replaceState(null, '', location.pathname); setMv('chat'); selectRoom(decodeURIComponent(k)); } } // 알림을 눌러 새 창으로 열림
 window.addEventListener('resize', syncPanels);
-api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); loadRooms(); if (S.room) renderChat(false); renderUpd(); }).catch(() => {}); // 설정(mode 등)보다 방이 먼저 열렸으면 머리줄 다시 그림
+api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); if (c.voice === false) $('micBtn').hidden = true; loadRooms(); if (S.room) renderChat(false); renderUpd(); }).catch(() => {}); // 설정(mode 등)보다 방이 먼저 열렸으면 머리줄 다시 그림
 // 새 Release 가 있으면 방 목록 위에 한 줄(서버가 켜질 때·하루 한 번 확인). 한 시간마다 다시 물어봄
-function renderUpd() { const u = S.cfg.update, el = $('updNote'); el.classList.toggle('hidden', !u); if (u) { el.textContent = `업데이트 있음 v${u} — update.sh 실행`; el.title = `터미널에서: ${S.cfg.updateCmd || 'update.sh'} (지금 v${S.cfg.version})`; } }
+function renderUpd() { const u = S.cfg.update, el = $('updNote'); el.classList.toggle('hidden', !u); if (u) { el.textContent = `업데이트 있음 v${u} — ${(S.cfg.updateCmd || 'update.sh').split(/[\\/]/).pop()} 실행`; el.title = `터미널에서: ${S.cfg.updateCmd || 'update.sh'} (지금 v${S.cfg.version})`; } }
 setInterval(() => api('/api/config').then(c => { S.cfg = Object.assign(S.cfg, c); renderUpd(); }).catch(() => {}), 3600e3);
 loadRooms();
 setInterval(() => { loadRooms(); loadMsgs(false); }, 3000);

@@ -6,11 +6,11 @@
 세션별 상태(state/<session>.json)에 마지막으로 적은 질문 uuid 를 두고, 같은 세션을 여러 hook 이 불러도 한 번만 적는다(파일 잠금).
 항상 exit 0, 출력 없음. 오류는 hook-error.log 에만.
 """
-import fcntl, json, os, re, sqlite3, sys, time, traceback
+import json, os, re, sqlite3, sys, time, traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import config, store
+import config, filelock, store
 
 STATE = os.environ.get("AGENTTALK_HOOK_STATE", os.path.join(HERE, "state"))
 ERR = os.path.join(HERE, "hook-error.log")
@@ -67,12 +67,12 @@ MAX_USER, MAX_ANS = 1500, 3500
 
 def room_of(cwd):
     cwd = os.path.realpath(cwd or "")
-    if WORKSPACES and cwd.startswith(WORKSPACES + "/"):  # 티켓 에이전트 워크트리
-        name = cwd[len(WORKSPACES) + 1:].split("/")[0]
+    if WORKSPACES and cwd.startswith(WORKSPACES + os.sep):  # 티켓 에이전트 워크트리
+        name = cwd[len(WORKSPACES) + 1:].split(os.sep)[0]
         if store.KEY_RE.match(name) and not name.startswith("_") and os.path.isdir(os.path.join(store.ROOMS, name)):
             return name
     for k, wt in sorted(store.FIXED_WT.items(), key=lambda x: -len(x[1] or "")):  # 고정 방 폴더(깊은 폴더 먼저)
-        if wt and (cwd == wt or cwd.startswith(wt + "/")):
+        if wt and (cwd == wt or cwd.startswith(wt + os.sep)):
             return k
     return None
 
@@ -136,7 +136,7 @@ def main():
     os.makedirs(STATE, exist_ok=True)
     sp = os.path.join(STATE, sid + ".json")
     with open(sp + ".lock", "w") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+        filelock.lock(lk)
         st = store.read_json(sp, {}) or {}
         done = set(st.get("done", []))
         first = not st
