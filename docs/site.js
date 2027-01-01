@@ -33,9 +33,9 @@
   // 설치 명령 복사 뒤 「GitHub 별」 안내: 브라우저마다 한 번만(localStorage). 복사는 먼저 끝난다
   var star = document.getElementById('star'), KEY = 'agenttalk-star-asked';
   var NEXT = {
-    mac: '이제 터미널을 열고 ⌘ + V로 붙여 넣은 뒤 Enter를 누르세요.',
-    windows: '이제 PowerShell을 열고 Ctrl + V로 붙여 넣은 뒤 Enter를 누르세요.',
-    linux: '이제 터미널을 열고 Ctrl + Shift + V로 붙여 넣은 뒤 Enter를 누르세요.'
+    mac: '이제 터미널을 열고 ⌘ + V로 붙여 넣은 뒤 Enter를 눌러요.',
+    windows: '이제 PowerShell을 열고 Ctrl + V로 붙여 넣은 뒤 Enter를 눌러요.',
+    linux: '이제 터미널을 열고 Ctrl + Shift + V로 붙여 넣은 뒤 Enter를 눌러요.'
   };
   function asked() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function askStar(panel) {

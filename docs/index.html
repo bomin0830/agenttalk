@@ -37,14 +37,14 @@
 
 <main class="wrap">
   <h1>AgentTalk 설치하기</h1>
-  <p class="lead">명령어 한 줄을 복사해 붙여 넣으면 설치가 끝납니다.</p>
+  <p class="lead">AI 도우미 여럿에게 일을 맡기고, 단톡방처럼 주고받는 프로그램이에요. 아래 한 줄을 복사해 붙여 넣으면 설치돼요.</p>
 
   <div class="tabs" role="group" aria-label="운영체제 고르기">
     <button type="button" data-os="mac" aria-pressed="true">Mac</button>
     <button type="button" data-os="windows" aria-pressed="false">Windows</button>
     <button type="button" data-os="linux" aria-pressed="false">Linux</button>
   </div>
-  <p class="hint" id="hint">지금 쓰는 컴퓨터에 맞춰 골랐어요. 다르면 위에서 바꿔 주세요.</p>
+  <p class="hint" id="hint">지금 쓰는 컴퓨터에 맞춰 미리 골라 뒀어요. 다르면 위에서 바꿔 주세요.</p>
   <p class="notice" id="mobile" hidden>휴대폰·태블릿에서는 설치할 수 없어요. 컴퓨터에서 이 페이지를 열어 주세요.</p>
 
   <!-- Mac -->
@@ -54,41 +54,41 @@
       <button type="button" class="copy" aria-live="polite">복사</button>
     </div>
     <ol class="steps">
-      <li><b>터미널 열기</b><span><kbd>⌘</kbd> + <kbd>스페이스</kbd>로 Spotlight를 열고 「터미널」을 입력한 뒤 <kbd>Enter</kbd></span></li>
-      <li><b>붙여 넣기</b><span>터미널 창에 <kbd>⌘</kbd> + <kbd>V</kbd>로 붙여 넣고 <kbd>Enter</kbd></span></li>
-      <li><b>안내 따라가기</b><span>화면에 나오는 안내를 따라가세요. 끝나면 나온 주소(보통 http://localhost:4900)를 브라우저로 엽니다.</span></li>
+      <li><b>터미널 열기</b><span>터미널은 글자로 명령을 넣는 창이에요. <kbd>⌘</kbd> + <kbd>스페이스</kbd>를 누르고 「터미널」을 입력한 뒤 <kbd>Enter</kbd>를 눌러요.</span></li>
+      <li><b>붙여 넣기</b><span>위 [복사]를 누른 뒤, 터미널 창에 <kbd>⌘</kbd> + <kbd>V</kbd>로 붙여 넣고 <kbd>Enter</kbd>를 눌러요.</span></li>
+      <li><b>안내 따라가기</b><span>화면에 나오는 안내대로 하면 돼요. 끝나면 주소가 나와요(보통 http://localhost:4900). 브라우저 주소창에 넣어 열어요.</span></li>
     </ol>
-    <p class="note" style="margin:0 0 16px">Claude Code는 따로 설치하고 로그인해요(아래). Claude Code가 있으면 아래 1번 방식으로 돌아요. 터미널 창이 보이는 2번 방식을 원하면 명령의 <code>bash</code>를 <code>AGENTTALK_RUNNER=tmux bash</code>로 바꿔 붙여 넣어요(tmux도 함께 깔아요).</p>
+    <p class="note" style="margin:0 0 16px">일을 하는 AI 도우미(Claude Code)는 따로 설치하고 로그인해요(아래). Claude Code가 있으면 아래 1번 방식으로 돌아가요. 도우미가 일하는 창을 직접 보고 싶으면(2번 방식) 명령 끝의 <code>bash</code>를 <code>AGENTTALK_RUNNER=tmux bash</code>로 바꿔 붙여 넣어요. 필요한 프로그램(tmux)도 함께 깔아요.</p>
     <div class="ask">
       <h3>설치 중에 물어보는 것</h3>
       <ul>
-        <li><b>맥 비밀번호</b><br><span>필요한 프로그램(Homebrew)을 깔 때 물어요. 입력해도 화면에 글자가 안 보이지만 입력되고 있어요.</span></li>
-        <li><b>Claude 로그인</b><br><span>Claude Code를 설치하고 로그인해야 해요. 유료 Claude 구독이 필요해요.</span></li>
+        <li><b>맥 비밀번호</b><br><span>필요한 프로그램(Homebrew)을 깔 때 물어요. 쳐도 화면에 글자가 안 보이지만, 잘 입력되고 있어요.</span></li>
+        <li><b>Claude 로그인</b><br><span>일을 하는 AI 도우미인 Claude Code를 설치하고 로그인해요. 유료 Claude 구독이 필요해요.</span></li>
       </ul>
     </div>
   </section>
 
   <!-- Windows -->
   <section class="card" data-panel="windows" aria-label="Windows 설치" hidden>
-    <p class="notice" style="margin:0 0 16px"><b>베타</b> · Windows 설치는 아직 실제 Windows PC에서 시험하지 않았어요. 안 되면 화면에 나온 글을 복사해 <a href="https://github.com/bomin0830/agenttalk/issues">GitHub</a>에 알려 주세요. 에이전트는 아래 「실행 방식 3가지」의 1번(Claude Code 직접 실행, 창 없이)으로 돌아요.</p>
+    <p class="notice" style="margin:0 0 16px"><b>베타</b> · Windows 설치는 아직 실제 Windows PC에서 시험해 보지 못했어요. 안 되면 화면에 나온 글을 복사해 <a href="https://github.com/bomin0830/agenttalk/issues">GitHub</a>에 알려 주세요. 도우미는 아래 「실행 방식 3가지」의 1번(창 없이 뒤에서 일하기)으로 돌아가요.</p>
     <div class="cmd">
       <code>irm https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.ps1 | iex</code>
       <button type="button" class="copy" aria-live="polite">복사</button>
     </div>
     <ol class="steps">
-      <li><b>PowerShell 열기</b><span>키보드의 <kbd>시작(⊞)</kbd> 키를 누르고 「PowerShell」을 입력한 뒤 <kbd>Enter</kbd></span></li>
-      <li><b>붙여 넣기</b><span>PowerShell 창에 <kbd>Ctrl</kbd> + <kbd>V</kbd>로 붙여 넣고 <kbd>Enter</kbd></span></li>
-      <li><b>안내 따라가기</b><span>Python(Git이 없으면 Git도)을 관리자 권한 없이 깔고, Claude Code가 없으면 설치할지 물어요(Enter = 설치). 그다음 서버를 켠 뒤 브라우저를 열어요. 다음부터는 시작 메뉴 「AgentTalk」로 열어요(로그인하면 서버는 자동으로 켜져요).</span></li>
-      <li><b>Claude 로그인 후 master 켜기</b><span>새 PowerShell 창에서 <code>claude</code>를 입력해 로그인한 뒤, 브라우저 master 방의 [감시 켜기]를 눌러요.</span></li>
+      <li><b>PowerShell 열기</b><span>PowerShell은 글자로 명령을 넣는 창이에요. 키보드의 <kbd>시작(⊞)</kbd> 키를 누르고 「PowerShell」을 입력한 뒤 <kbd>Enter</kbd>를 눌러요.</span></li>
+      <li><b>붙여 넣기</b><span>위 [복사]를 누른 뒤, PowerShell 창에 <kbd>Ctrl</kbd> + <kbd>V</kbd>로 붙여 넣고 <kbd>Enter</kbd>를 눌러요.</span></li>
+      <li><b>안내 따라가기</b><span>필요한 프로그램(Python, 없으면 Git도)을 알아서 깔아요. 관리자 권한은 필요 없어요. Claude Code가 없으면 설치할지 물어요(Enter를 누르면 설치). 끝나면 브라우저가 열려요. 다음부터는 시작 메뉴 「AgentTalk」로 열어요. 컴퓨터에 로그인하면 AgentTalk는 저절로 켜져요.</span></li>
+      <li><b>Claude 로그인하고 팀장(master) 켜기</b><span>새 PowerShell 창에 <code>claude</code>를 입력해 로그인해요. 그다음 브라우저 master 방의 [감시 켜기]를 눌러요.</span></li>
     </ol>
     <div class="ask">
       <h3>설치 중에 물어보는 것</h3>
       <ul>
-        <li><b>Claude Code 설치 여부</b><br><span>없으면 「지금 설치할까요? [Y/n]」을 물어요. 설치하지 않으면 에이전트를 띄울 수 없어요. 비밀번호는 묻지 않아요(관리자 권한 없이 이 사용자 폴더에만 깔아요).</span></li>
-        <li><b>Claude 로그인</b><br><span>설치가 끝난 뒤 한 번 로그인해야 해요. 유료 Claude 구독이 필요해요.</span></li>
+        <li><b>Claude Code 설치 여부</b><br><span>없으면 「지금 설치할까요? [Y/n]」을 물어요. 설치하지 않으면 도우미가 일할 수 없어요. 비밀번호는 묻지 않아요. 내 사용자 폴더에만 깔거든요.</span></li>
+        <li><b>Claude 로그인</b><br><span>설치가 끝나면 한 번 로그인해요. 유료 Claude 구독이 필요해요.</span></li>
       </ul>
     </div>
-    <p class="note">Windows에서는 음성 입력을 쓸 수 없어요(Mac 전용). 터미널 화면이 필요하면 아래 3번(WSL2)을 보세요.</p>
+    <p class="note">Windows에서는 음성 입력을 쓸 수 없어요(Mac 전용이에요). 도우미가 일하는 창을 보고 싶거나 Codex를 쓰고 싶으면 아래 3번(WSL2)을 보세요.</p>
   </section>
 
   <!-- Linux -->
@@ -98,42 +98,42 @@
       <button type="button" class="copy" aria-live="polite">복사</button>
     </div>
     <ol class="steps">
-      <li><b>터미널 열기</b><span><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> 또는 프로그램 목록에서 「터미널」</span></li>
-      <li><b>붙여 넣기</b><span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>로 붙여 넣고 <kbd>Enter</kbd></span></li>
-      <li><b>안내 따라가기</b><span>화면에 나오는 안내를 따라가세요.</span></li>
+      <li><b>터미널 열기</b><span><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>를 누르거나, 프로그램 목록에서 「터미널」을 열어요.</span></li>
+      <li><b>붙여 넣기</b><span>위 [복사]를 누른 뒤, <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd>로 붙여 넣고 <kbd>Enter</kbd>를 눌러요.</span></li>
+      <li><b>안내 따라가기</b><span>화면에 나오는 안내대로 하면 돼요.</span></li>
     </ol>
     <div class="ask">
       <h3>설치 중에 물어보는 것</h3>
       <ul>
-        <li><b>python3가 없을 때</b><br><span>설치 프로그램이 <code>sudo apt-get install</code> 명령을 알려 줘요. 그 명령을 실행할 때 컴퓨터 비밀번호를 물어요. Claude Code가 있으면 tmux 없이 1번 방식으로 돌아요.</span></li>
+        <li><b>python3가 없을 때</b><br><span>설치 프로그램이 <code>sudo apt-get install</code> 명령을 알려 줘요. 그 명령을 붙여 넣으면 컴퓨터 비밀번호를 물어요. Claude Code가 있으면 tmux 없이 1번 방식으로 돌아가요.</span></li>
         <li><b>Claude 로그인</b><br><span>Claude Code를 설치하고 로그인해야 해요. 유료 Claude 구독이 필요해요.</span></li>
       </ul>
     </div>
-    <p class="note">Linux에서는 아직 시험해 보지 않았어요. 안 되면 GitHub에 알려 주세요.</p>
+    <p class="note">Linux에서는 아직 시험해 보지 못했어요. 안 되면 GitHub에 알려 주세요.</p>
   </section>
 
 
   <section class="more" id="tiers" aria-labelledby="tiers-title">
     <h2 id="tiers-title">실행 방식 3가지</h2>
-    <p class="lead" style="font-size:16px;margin-bottom:8px">고르지 않아도 돼요. 컴퓨터에 Claude Code가 있으면 1번, 없고 tmux가 있으면 2번으로 자동으로 맞춰요. 둘 다 없으면 Claude Code를 설치하거나 WSL2를 쓰라고 알려 줘요. Claude Code가 있어도 설정(<code>config.json</code>의 <code>"runner": "tmux"</code>)으로 2번을 고를 수 있어요.</p>
+    <p class="lead" style="font-size:16px;margin-bottom:8px">도우미가 어디서 일하는지의 차이예요. 고르지 않아도 알아서 맞춰요. 컴퓨터에 Claude Code가 있으면 1번이에요. Claude Code가 없고 Codex가 있으면 Codex로 2번이에요. 둘 다 없으면 Claude Code를 설치하거나 WSL2를 쓰라고 알려 줘요. 직접 고르고 싶으면 설정 파일(<code>config.json</code>)의 <code>"runner": "tmux"</code>(2번)나 <code>"agent_cli": "codex"</code>(Codex)를 바꿔요.</p>
     <div class="tiers">
       <div class="tier">
         <h3>1. Claude Code 직접 실행 <span class="chip">Mac · Windows · Linux</span><span class="chip now">기본</span></h3>
-        <p>Claude Code 에이전트가 터미널 창 없이 뒤에서 돌아요. 하는 일은 활동 기록으로 남아요. 허락을 물으면 방에 [허용]/[거절] 카드가 떠요(30분 동안 답이 없으면 거절). Mac에서 시험했고, Windows는 아직 실제 PC에서 시험하지 않았어요(베타).</p>
+        <p>Claude Code 도우미가 창 없이 뒤에서 조용히 일해요. 한 일은 기록으로 남아요. 「해도 될까요?」 하고 물으면 방에 [허용]/[거절] 카드가 떠요. 30분 동안 답이 없으면 하지 않아요. Mac에서 시험했고, Windows는 아직 실제 PC에서 시험하지 못했어요(베타).</p>
       </div>
       <div class="tier">
         <h3>2. 터미널 방식(tmux) <span class="chip">Mac · Linux</span><span class="chip">runner: tmux</span></h3>
-        <p>에이전트가 tmux라는 보이지 않는 터미널 안에서 돌고, 필요하면 그 창을 직접 열어 볼 수 있어요. 지금은 이 방식도 Claude Code만 띄워요. Claude Code 말고 다른 에이전트 CLI(Codex 등)를 띄우는 기능은 준비 중이에요.</p>
+        <p>도우미가 tmux라는 숨은 터미널 창 안에서 일해요. 궁금하면 그 창을 직접 열어 일하는 모습을 볼 수 있어요. 이 방식에서는 Claude Code 말고 OpenAI의 Codex도 쓸 수 있어요. Codex가 「해도 될까요?」 하고 물으면 방에 [허용]/[거절] 카드가 떠요.</p>
       </div>
       <div class="tier">
         <h3>3. Windows + WSL2 <span class="chip">Windows 선택</span><span class="chip">직접 설정</span></h3>
-        <p>Windows에서 2번 터미널 방식이 필요할 때 써요. 자동으로 깔지 않아요. 관리자 PowerShell에서 <code>wsl --install</code>로 WSL2(Windows 안의 리눅스)를 켜고, Ubuntu 창에서 <code>sudo apt-get update &amp;&amp; sudo apt-get install -y tmux python3 curl</code> 다음 <code>curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | AGENTTALK_RUNNER=tmux bash</code>를 실행해요. 위 Windows 설치와 따로 돌아가니 하나만 쓰세요.</p>
+        <p>Windows에서 2번 방식이나 Codex를 쓰고 싶을 때 써요. 조금 어려워서 자동으로 깔지 않아요. 관리자 PowerShell에서 <code>wsl --install</code>로 WSL2(Windows 안의 작은 리눅스 컴퓨터)를 켜요. 그다음 Ubuntu 창에서 <code>sudo apt-get update &amp;&amp; sudo apt-get install -y tmux python3 curl</code>을 실행하고, <code>curl -fsSL https://raw.githubusercontent.com/bomin0830/agenttalk/main/install.sh | AGENTTALK_RUNNER=tmux bash</code>를 실행해요. Codex를 쓰려면 그 전에 Ubuntu 안에 Codex를 깔고 로그인해 둬요(방법은 Windows 설치 프로그램의 마지막 안내에 나와요). 위 Windows 설치와 따로 돌아가니 둘 중 하나만 쓰세요.</p>
       </div>
     </div>
   </section>
 
   <a class="guide-link" href="guide.html">
-    <div><b>설치했다면, 이제 잘 쓰는 법</b><span>방 만들기, 일 시키기, 카드에 답하기, 자주 겪는 문제까지</span></div>
+    <div><b>설치했다면, 이제 잘 쓰는 법</b><span>AI 도우미가 뭔지부터, 일 맡기기, 「해도 될까요?」에 답하기, 막힐 때까지</span></div>
     <span class="go">사용 가이드 →</span>
   </a>
 
@@ -141,19 +141,19 @@
     <h2 id="faq-title">자주 묻는 질문</h2>
     <details>
       <summary>붙여 넣었는데 오류가 나요</summary>
-      <p>인터넷 연결을 확인하고 명령어를 다시 복사해 붙여 넣어 보세요. 그래도 안 되면 화면에 나온 오류 글을 복사해 <a href="https://github.com/bomin0830/agenttalk/issues">GitHub</a>에 남겨 주세요.</p>
+      <p>먼저 인터넷이 연결돼 있는지 봐요. 그다음 명령어를 다시 복사해 붙여 넣어 보세요. 그래도 안 되면 화면에 나온 글을 복사해 <a href="https://github.com/bomin0830/agenttalk/issues">GitHub</a>에 남겨 주세요.</p>
     </details>
     <details>
       <summary>비밀번호를 쳐도 글자가 안 보여요</summary>
-      <p>정상이에요. 보안 때문에 화면에 표시되지 않을 뿐 입력되고 있어요. 끝까지 입력하고 Enter를 누르세요.</p>
+      <p>괜찮아요. 남이 못 보게 화면에만 안 나올 뿐, 잘 입력되고 있어요. 끝까지 치고 Enter를 누르세요.</p>
     </details>
     <details>
       <summary>돈이 드나요?</summary>
-      <p>AgentTalk는 무료예요. 다만 안에서 일하는 AI(Claude Code)를 쓰려면 유료 Claude 구독이 필요해요.</p>
+      <p>AgentTalk는 무료예요. 다만 안에서 일하는 AI 도우미(Claude Code)를 쓰려면 유료 Claude 구독이 필요해요. Codex를 쓰면 Codex 쪽 계정이 필요해요.</p>
     </details>
     <details>
       <summary>지우고 싶어요</summary>
-      <p>Mac은 터미널에서 <code>~/agenttalk/stop.sh</code>로 끈 뒤, 홈 폴더의 <code>agenttalk</code> 폴더를 휴지통에 버리면 돼요. Windows는 시작 메뉴 「AgentTalk 끄기」로 끈 뒤 <code>%LOCALAPPDATA%\AgentTalk</code> 폴더와 시작 메뉴의 AgentTalk 바로가기(시작프로그램 폴더 것 포함)를 지우면 돼요.</p>
+      <p>Mac은 터미널에 <code>~/agenttalk/stop.sh</code>를 넣어 먼저 꺼요. 그다음 홈 폴더의 <code>agenttalk</code> 폴더를 휴지통에 버리면 끝이에요. Windows는 시작 메뉴 「AgentTalk 끄기」로 먼저 꺼요. 그다음 <code>%LOCALAPPDATA%\AgentTalk</code> 폴더와 시작 메뉴의 AgentTalk 바로가기(시작프로그램 폴더 것도)를 지우면 돼요.</p>
     </details>
   </section>
 </main>
@@ -169,9 +169,9 @@
   <div class="modal-in">
   <button type="button" class="x" data-close aria-label="닫기">×</button>
   <h2 id="star-title"><span class="ok" aria-hidden="true">✓</span>명령어를 복사했어요</h2>
-  <p id="star-next">이제 터미널을 열고 붙여 넣은 뒤 Enter를 누르세요.</p>
+  <p id="star-next">이제 터미널을 열고 붙여 넣은 뒤 Enter를 눌러요.</p>
   <hr>
-  <p class="muted">AgentTalk가 도움이 되면 GitHub에 별(⭐)을 눌러 주세요. 만드는 사람에게 큰 힘이 돼요.</p>
+  <p class="muted">써 보고 괜찮았다면 GitHub에서 별(⭐)을 하나 눌러 주세요. 「좋아요」 같은 거예요. 만드는 사람에게 큰 힘이 돼요.</p>
   <div class="actions">
     <button type="button" class="btn" data-close>닫기</button>
     <a class="btn primary" href="https://github.com/bomin0830/agenttalk" target="_blank" rel="noopener">GitHub에 ⭐ 누르기</a>
